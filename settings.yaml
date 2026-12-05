@@ -28,8 +28,8 @@ gemini:
   max_retries: 3
 
 pollinations:
-  base_url: "https://image.pollinations.ai/prompt"
-  model: "flux"
+  base_url: "https://gen.pollinations.ai/image"
+  model: "black-forest-labs/flux.1-schnell"
   width: 1080
   height: 1920
   enhance: true
@@ -128,10 +128,10 @@ subtitles:
   font_size: 80
   max_chars_per_line: 24
   bottom_margin: 260
-  text_color: "#BCA37A"
+  text_color: "#FFF4DD"
   stroke_color: "#090706"
   stroke_width: 5
-  box_opacity: 170
+  box_opacity: 195
 
 watermark:
   enabled: true

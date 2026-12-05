@@ -37,6 +37,7 @@ def cover_resize(image: Image.Image, target_size: tuple[int, int]) -> Image.Imag
 def verify_image(path: Path, expected_size: tuple[int, int]) -> bool:
     try:
         with Image.open(path) as image:
+            image.load()
             return image.size == expected_size
     except Exception:
         return False

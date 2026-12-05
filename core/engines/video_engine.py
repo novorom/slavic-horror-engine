@@ -85,40 +85,56 @@ class VideoEngine:
             clips.append(video.with_audio(mixed_audio))
 
         final = mp.concatenate_videoclips(clips, method="compose")
-        self.logger.info("Writing video to %s", output_path)
-        final.write_videofile(
-            str(output_path),
-            fps=self.config.video.fps,
-            codec=self.config.video.codec,
-            audio_codec=self.config.video.audio_codec,
-            temp_audiofile=str(output_path.with_suffix(".temp-audio.m4a")),
-            remove_temp=True,
-            preset=self.config.video.preset,
-            ffmpeg_params=[
-                "-movflags",
-                "+faststart",
-                "-pix_fmt",
-                "yuv420p",
-                "-crf",
-                str(self.config.video.crf),
-            ],
-            logger=None,
-        )
-
-        final.close()
-        for clip in audio_clips:
-            try:
+        video_temp = output_path.with_name(f"{output_path.stem}.unverified{output_path.suffix}")
+        video_temp.unlink(missing_ok=True)
+        try:
+            self.logger.info("Writing video to %s", output_path)
+            final.write_videofile(
+                str(video_temp), fps=self.config.video.fps, codec=self.config.video.codec,
+                audio_codec=self.config.video.audio_codec,
+                temp_audiofile=str(output_path.with_suffix(".temp-audio.m4a")),
+                remove_temp=True, preset=self.config.video.preset,
+                ffmpeg_params=["-movflags", "+faststart", "-pix_fmt", "yuv420p",
+                               "-crf", str(self.config.video.crf)],
+                logger=None,
+            )
+            self._verify_render(video_temp, clips)
+            video_temp.replace(output_path)
+        finally:
+            video_temp.unlink(missing_ok=True)
+            final.close()
+            for clip in [*audio_clips, *mixed_audio_clips, *clips]:
                 clip.close()
-            except Exception:
-                pass
-        for clip in mixed_audio_clips:
-            try:
-                clip.close()
-            except Exception:
-                pass
-        for clip in clips:
-            clip.close()
         return output_path
+
+    def _verify_render(self, path: Path, slides) -> None:
+        """Check the encoded output, not merely the existence of source files."""
+        import moviepy as mp
+
+        def thumbnail(frame):
+            image = Image.fromarray(np.asarray(frame, dtype=np.uint8)).resize((48, 80), Image.Resampling.BOX)
+            return np.asarray(image, dtype=np.float32)
+
+        with mp.VideoFileClip(str(path), audio=False) as rendered:
+            total = sum(slide.duration for slide in slides)
+            frame_period = 1 / self.config.video.fps
+            if tuple(rendered.size) != self.config.video.size:
+                raise RuntimeError(f"Unexpected rendered video size: {rendered.size}")
+            if abs(rendered.duration - total) > max(0.10, 2 * frame_period):
+                raise RuntimeError("Rendered video duration does not match the slide sequence")
+            start = 0.0
+            for index, slide in enumerate(slides, start=1):
+                for fraction in (0.25, 0.75):
+                    frame_index = int((start + slide.duration * fraction) / frame_period)
+                    expected_at = frame_index * frame_period - start
+                    # Stay inside the selected frame when FFmpeg converts seconds to frame index.
+                    actual_at = (frame_index + 0.1) * frame_period
+                    reference = thumbnail(slide.get_frame(expected_at))
+                    actual = thumbnail(rendered.get_frame(actual_at))
+                    if np.abs(reference - actual).mean() > 8:
+                        raise RuntimeError(f"Rendered slide {index} does not match its illustration")
+                start += slide.duration
+        self.logger.info("Verified %s slides in encoded video", len(slides))
 
     def _animated_image_clip(self, image_path: Path, scene_index: int, duration: float):
         import moviepy as mp

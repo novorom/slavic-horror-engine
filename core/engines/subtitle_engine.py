@@ -19,53 +19,58 @@ class SubtitleEngine:
         self.subtitle_dir.mkdir(parents=True, exist_ok=True)
 
     def burn(self, image_path: Path, text: str, index: int) -> Path:
-        # Create unique filename based on text content to avoid cache conflicts
-        text_hash = hashlib.md5(text.encode("utf-8")).hexdigest()[:8]
-        output = self.subtitle_dir / f"scene_{index:02}_{text_hash}.jpg"
-        
-        # Return cached version if exists
+        # Key on the source pixels, narration and caption style.
+        identity = hashlib.sha256(
+            image_path.read_bytes()
+            + text.encode("utf-8")
+            + self.config.subtitles.model_dump_json().encode("utf-8")
+        ).hexdigest()[:16]
+        output = self.subtitle_dir / f"safe_caption_v1_{index:02}_{identity}.jpg"
         if output.exists():
             return output
-            
-        image = Image.open(image_path).convert("RGBA")
-        if image.size != self.config.video.size:
-            image = cover_resize(image.convert("RGB"), self.config.video.size).convert("RGBA")
+
+        with Image.open(image_path) as source:
+            image = cover_resize(source, self.config.video.size).convert("RGBA")
         width, height = image.size
-        font = self._font()
+        scale = width / 1080
+        center_x = round(width * 0.465)
+        max_width = round(width * 0.73)
+        padding_x = max(3, round(26 * scale))
+        padding_y = max(3, round(14 * scale))
+        stroke = max(1, round(self.config.subtitles.stroke_width * scale))
+        bottom = height - max(round(height * 0.23), round(self.config.subtitles.bottom_margin * height / 1920))
+
+        measure = ImageDraw.Draw(image)
+        # Keep whole words where possible; use actual font width before placing them.
         lines = wrap_subtitle(text.upper(), self.config.subtitles.max_chars_per_line)
-        line_height = int(self.config.subtitles.font_size * 1.18)
-        total_height = max(line_height * len(lines), line_height)
-        y0 = height - self.config.subtitles.bottom_margin - total_height
-
+        if not lines:
+            raise RuntimeError(f"No narration text for slide {index}")
+        font_size = max(8, round(self.config.subtitles.font_size * scale))
+        while True:
+            font = self._font(font_size)
+            boxes = [measure.textbbox((0, 0), line, font=font, stroke_width=stroke) for line in lines]
+            ink_width = max(b[2] - b[0] for b in boxes)
+            line_height = max(round(font_size * 1.18), max(b[3] - b[1] for b in boxes))
+            if ink_width + 2 * padding_x <= max_width and line_height * len(lines) <= height * 0.34:
+                break
+            if font_size <= 8:
+                raise RuntimeError(f"Caption is too long to fit on slide {index}")
+            font_size -= 1
+        top = bottom - line_height * len(lines)
+        box = (center_x - ink_width // 2 - padding_x, top - padding_y,
+               center_x + ink_width // 2 + padding_x, bottom + padding_y)
         overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
-        draw = ImageDraw.Draw(overlay)
-        max_width = 0
-        for line in lines:
-            bbox = draw.textbbox((0, 0), line, font=font, stroke_width=self.config.subtitles.stroke_width)
-            max_width = max(max_width, bbox[2] - bbox[0])
-        box_padding_x = 34
-        box_padding_y = 22
-        box = (
-            width // 2 - max_width // 2 - box_padding_x,
-            y0 - box_padding_y,
-            width // 2 + max_width // 2 + box_padding_x,
-            y0 + total_height + box_padding_y,
+        ImageDraw.Draw(overlay).rounded_rectangle(
+            box, radius=max(3, round(18 * scale)),
+            fill=(8, 8, 10, self.config.subtitles.box_opacity),
         )
-        draw.rounded_rectangle(box, radius=18, fill=(0, 0, 0, self.config.subtitles.box_opacity))
         image = Image.alpha_composite(image, overlay)
-
         draw = ImageDraw.Draw(image)
-        for line_index, line in enumerate(lines):
-            y = y0 + line_index * line_height + line_height // 2
-            draw.text(
-                (width // 2, y),
-                line,
-                font=font,
-                anchor="mm",
-                fill=self.config.subtitles.text_color,
-                stroke_fill=self.config.subtitles.stroke_color,
-                stroke_width=self.config.subtitles.stroke_width,
-            )
+        for i, line in enumerate(lines):
+            y = top + i * line_height + line_height // 2
+            draw.text((center_x, y), line, font=font, anchor="mm",
+                      fill=self.config.subtitles.text_color, stroke_width=stroke,
+                      stroke_fill=self.config.subtitles.stroke_color)
 
         image.convert("RGB").save(output, quality=95, optimize=True)
         return output
@@ -82,7 +87,7 @@ class SubtitleEngine:
         output.write_text("\n".join(blocks), encoding="utf-8")
         return output
 
-    def _font(self) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    def _font(self, font_size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
         candidates = [
             self.config.subtitles.font_file,
             str(self.config.paths.fonts / "BebasNeue.ttf"),
@@ -93,7 +98,7 @@ class SubtitleEngine:
         for candidate in candidates:
             if candidate and Path(candidate).exists():
                 try:
-                    return ImageFont.truetype(candidate, self.config.subtitles.font_size)
+                    return ImageFont.truetype(candidate, font_size)
                 except Exception:
                     continue
-        return ImageFont.load_default()
+        return ImageFont.load_default(size=font_size)
