@@ -11,3 +11,12 @@ google-auth-oauthlib>=1.0.0
 google-auth-httplib2>=0.2.0
 google-api-python-client>=2.100.0
 gTTS>=2.5.0
+
+# The existing Ubuntu Actions job uses Python 3.11. Keep inference CPU only.
+torch @ https://download.pytorch.org/whl/cpu/torch-2.7.1%2Bcpu-cp311-cp311-manylinux_2_28_x86_64.whl ; python_version == "3.11" and sys_platform == "linux" and platform_machine == "x86_64"
+torch @ https://download.pytorch.org/whl/cpu/torch-2.7.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; python_version == "3.12" and sys_platform == "linux" and platform_machine == "x86_64"
+torch==2.7.1 ; (python_version != "3.11" and python_version != "3.12") or sys_platform != "linux" or platform_machine != "x86_64"
+diffusers==0.35.2
+transformers==4.56.2
+accelerate==1.10.1
+piper-tts==1.4.0

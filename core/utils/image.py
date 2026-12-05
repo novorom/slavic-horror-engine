@@ -41,3 +41,18 @@ def verify_image(path: Path, expected_size: tuple[int, int]) -> bool:
             return image.size == expected_size
     except Exception:
         return False
+
+
+def is_usable_illustration(image: Image.Image) -> bool:
+    """Reject featureless, near-black or near-white frames, not dark artwork."""
+    from PIL import ImageStat
+
+    gray = image.convert("L").resize((96, 96))
+    stats = ImageStat.Stat(gray)
+    histogram = gray.histogram()
+    count = gray.width * gray.height
+    return (
+        stats.stddev[0] >= 8.0
+        and sum(histogram[48:]) >= 0.06 * count
+        and sum(histogram[:235]) >= 0.02 * count
+    )

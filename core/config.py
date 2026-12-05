@@ -19,8 +19,8 @@ class PathSettings(BaseModel):
 
 class ProviderSettings(BaseModel):
     story: str = "gemini"
-    image: str = "pollinations"
-    tts: str = "edge"
+    image: str = "local"
+    tts: str = "piper"
 
 
 class GeminiSettings(BaseModel):

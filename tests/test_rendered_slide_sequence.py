@@ -30,7 +30,6 @@ def fixture_frame(color):
 
 def test_complete_encoded_episode_and_guard(tmp_path, monkeypatch):
     import asyncio
-    from types import SimpleNamespace
 
     config = ProjectConfig.load("settings.yaml", load_env=False)
     config.video.width, config.video.height = 192, 336
@@ -45,18 +44,19 @@ def test_complete_encoded_episode_and_guard(tmp_path, monkeypatch):
         social=SocialMetadata(youtube_title="El duende", youtube_description="Sinopsis",
                               instagram_caption="Vista previa", tiktok_caption="Prueba"),
     )
-    monkeypatch.setenv("POLLINATIONS_API_KEY", "fixture-not-a-token")
     calls = []
 
-    def fixture_request(url, **kwargs):
-        n = len(calls)
-        calls.append(url)
-        assert kwargs["allow_redirects"] is False
-        return SimpleNamespace(status_code=200, headers={"Content-Type": "image/png"},
-                               content=fixture_frame(COLORS[n]), raise_for_status=lambda: None)
+    class LocalFixture:
+        def generate_image(self, prompt, output):
+            n = len(calls)
+            calls.append(prompt)
+            with Image.open(BytesIO(fixture_frame(COLORS[n]))) as image:
+                from core.utils.image import cover_resize
+                cover_resize(image, config.video.size).save(output)
+            return output
 
-    monkeypatch.setattr("core.providers.pollinations_provider.requests.get", fixture_request)
     pipeline = SlavicHorrorPipeline(config, logging.getLogger("test-render"))
+    pipeline.image_engine.provider = LocalFixture()
     monkeypatch.setattr(pipeline.story_engine, "generate", lambda: story)
     monkeypatch.setattr(pipeline.sound_engine, "prepare_scene_layers", lambda *_a, **_kw: (None, None, None))
     monkeypatch.setattr(pipeline.sound_engine, "prepare_final_stinger", lambda *_a: None)

@@ -7,12 +7,10 @@ from core.config import ProjectConfig
 from core.providers.edge_tts_provider import EdgeTTSProvider
 
 
-def test_voice_profile_default_is_natural_male():
+def test_voice_profile_defaults_to_local_spanish_piper():
     config = ProjectConfig.load("settings.yaml", load_env=False)
     assert config.audio.voice_profile == "natural"
-    assert config.audio.voice == "es-ES-AlvaroNeural"
-    assert config.audio.rate == "0%"
-    assert config.audio.pitch == "0Hz"
+    assert config.providers.tts == "piper"
 
 
 def test_voice_profile_applies_when_audio_exists(monkeypatch, tmp_path):

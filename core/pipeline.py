@@ -13,9 +13,11 @@ from core.engines.story_engine import StoryEngine
 from core.engines.subtitle_engine import SubtitleEngine
 from core.engines.video_engine import VideoEngine
 from core.models.assets import RenderResult, SceneAssets
+from core.models.story import Story
 from core.providers.edge_tts_provider import EdgeTTSProvider
 from core.providers.gemini_provider import GeminiStoryProvider
-from core.providers.pollinations_provider import PollinationsImageProvider
+from core.providers.local_image_provider import LocalImageProvider
+from core.providers.piper_provider import PiperTTSProvider
 from core.providers.gtts_provider import GTTSProvider
 
 
@@ -24,25 +26,30 @@ class SlavicHorrorPipeline:
         self.config = config
         self.logger = logger
         self.story_engine = StoryEngine(config, GeminiStoryProvider(config, logger), logger)
-        self.image_engine = ImageEngine(config, PollinationsImageProvider(config, logger), logger)
-        
-        # Select TTS provider based on settings
-        if config.providers.tts == "gtts":
+        if config.providers.image != "local":
+            raise ValueError(f"Unsupported image provider: {config.providers.image}")
+        self.image_engine = ImageEngine(config, LocalImageProvider(config, logger), logger)
+
+        if config.providers.tts == "piper":
+            tts_provider = PiperTTSProvider(config, logger)
+        elif config.providers.tts == "gtts":
             tts_provider = GTTSProvider(config, logger)
-        else:
+        elif config.providers.tts == "edge":
             tts_provider = EdgeTTSProvider(config, logger)
-        
+        else:
+            raise ValueError(f"Unsupported narration provider: {config.providers.tts}")
+
         self.audio_engine = AudioEngine(config, tts_provider, logger)
         self.sound_engine = SoundEngine(config, logger)
         self.subtitle_engine = SubtitleEngine(config, logger)
         self.video_engine = VideoEngine(config, CameraEngine(), logger)
         self.publishing_engine = PublishingEngine(config, logger)
 
-    async def run(self) -> RenderResult:
+    async def run(self, story: Story | None = None) -> RenderResult:
         self.config.ensure_directories()
         self.logger.info("Starting Slavic Horror Engine v2")
 
-        story = self.story_engine.generate()
+        story = story if story is not None else self.story_engine.generate()
         story_path = self.publishing_engine.write_story(story)
         social_paths = self.publishing_engine.write_social_files(story)
 
