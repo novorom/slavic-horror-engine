@@ -12,7 +12,7 @@ from core.models.story import Story
 
 
 def _without_tags(text: str) -> str:
-    return " ".join(re.sub(r"(?<!\w)#[\w]+", "", text).split()).strip()
+    return " ".join(re.sub(r"(?<!\w)#[\w]+", "", text).replace("<", "").replace(">", "").split()).strip()
 
 
 def _slug_words(text: str) -> list[str]:
@@ -27,7 +27,7 @@ def _caption_sentence(text: str, max_chars: int = 180) -> str:
     return text if not text or text.endswith((".", "!", "?", "…")) else text + "."
 
 
-def _social_video_captions(story: Story) -> tuple[str, str]:
+def _video_captions(story: Story) -> tuple[str, str, str]:
     title = _without_tags(story.title)
     monster = _without_tags(story.monster)
     title_words = " ".join(word.casefold() for word in _slug_words(title))
@@ -50,7 +50,23 @@ def _social_video_captions(story: Story) -> tuple[str, str]:
     def format_caption(detail: str) -> str:
         return "\n\n".join(part for part in (headline, detail, tag_line) if part) + "\n"
 
-    return format_caption(opening or hook), format_caption(hook or opening)
+    # GitHub passes the first line as the title and the rest as the description.
+    suffix = " | Folclore eslavo"
+    max_title = 100 - len(suffix)
+    if len(title) > max_title:
+        figure = f" ({monster})" if monster and len(monster) <= 45 else ""
+        short = title[:max_title - len(figure) - 1]
+        short = short.rsplit(" ", 1)[0] if " " in short else short
+        if figure and f" {folded_monster} " in f" {' '.join(w.casefold() for w in _slug_words(short))} ":
+            figure = ""
+        title = short.rstrip(" ,;:") + "…" + figure
+    youtube_title = (title + suffix) if title else "Cuento de terror del folclore eslavo"
+    premise = opening or hook
+    preview = hook if hook != premise else ""
+    youtube = youtube_title + "\n\n" + "\n\n".join(
+        part for part in (premise, preview, " ".join(tags[:3])) if part
+    ) + "\n"
+    return youtube, format_caption(opening or hook), format_caption(hook or opening)
 
 
 class PublishingEngine:
@@ -74,11 +90,8 @@ class PublishingEngine:
             "tiktok": self.config.paths.output / "tiktok.txt",
             "hashtags": self.config.paths.output / "hashtags.txt",
         }
-        files["youtube"].write_text(
-            f"{social.youtube_title}\n\n{social.youtube_description}\n\n{' '.join(social.hashtags)}\n",
-            encoding="utf-8",
-        )
-        instagram, tiktok = _social_video_captions(story)
+        youtube, instagram, tiktok = _video_captions(story)
+        files["youtube"].write_text(youtube, encoding="utf-8")
         files["instagram"].write_text(instagram, encoding="utf-8")
         files["tiktok"].write_text(tiktok, encoding="utf-8")
         files["hashtags"].write_text(" ".join(social.hashtags) + "\n", encoding="utf-8")
