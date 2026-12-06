@@ -165,7 +165,7 @@ def publish_reel(client: Zernio, mp4: Path, caption: str, run_id: str, account_i
     response = client.json_call("POST", "/posts", {
         "content": caption,
         "mediaItems": [{"url": public, "type": "video"}],
-        "platforms": [{"platform": "instagram", "accountId": account_id}],
+        "platforms": [{"platform": "instagram", "accountId": account_id, "platformSpecificData": {"isAiGenerated": True}}],
         "publishNow": True,
         "metadata": {"sourceRepository": REPOSITORY, "sourceRunId": run_id},
     }, idempotency_key=key)
