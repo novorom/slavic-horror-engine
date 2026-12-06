@@ -139,6 +139,31 @@ class PilotTests(unittest.TestCase):
             self.assertIsNone(request.get_header("Authorization"))
             self.assertEqual(request.get_header("Content-length"), str(self.mp4.stat().st_size))
 
+    def test_hashtag_count_and_description_are_required_before_probe(self):
+        for caption, message in (
+            ("Una leyenda eslava sin etiquetas.", "1 to 5 hashtags"),
+            ("La leyenda. #A #B #C #D #E #F", "1 to 5 hashtags"),
+            ("#Leshy #FolcloreEslavo 👻 — 123", "description beyond hashtags"),
+        ):
+            with self.subTest(caption=caption), patch.object(reel.subprocess, "run") as probe:
+                (self.root / "instagram.txt").write_text(caption, encoding="utf-8")
+                with self.assertRaisesRegex(reel.PilotError, message):
+                    reel.artifact_files(self.root)
+                probe.assert_not_called()
+
+    def test_spanish_caption_is_unchanged_for_one_to_five_tags(self):
+        for tags in ("#Leshy", "#Leshy #FolcloreEslavo #CuentosDeTerror #Leyendas #Misterió"):
+            with self.subTest(tags=tags):
+                self.caption = "¿Quién protege el bosque eslavo? El guardián de la linterna.\n\n" + tags
+                self.post()
+                self.assertEqual(self.api.calls[-1][2]["content"], self.caption)
+
+    def test_invalid_caption_is_never_sent_directly(self):
+        self.caption = "El guardián del bosque."
+        with self.assertRaisesRegex(reel.PilotError, "1 to 5 hashtags"):
+            self.post()
+        self.assertEqual(self.api.calls, [])
+
     def test_missing_caption_is_rejected_before_probe(self):
         (self.root / "instagram.txt").unlink()
         with patch.object(reel.subprocess, "run") as probe, self.assertRaises(reel.PilotError):
