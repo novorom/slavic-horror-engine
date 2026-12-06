@@ -31,6 +31,14 @@ class SubtitleEngine:
 
         with Image.open(image_path) as source:
             image = cover_resize(source, self.config.video.size).convert("RGBA")
+        self._paint(image, text, index).convert("RGB").save(output, quality=95, optimize=True)
+        return output
+
+    def overlay(self, text: str, index: int) -> Image.Image:
+        """Return the same caption artwork on transparency for moving backgrounds."""
+        return self._paint(Image.new("RGBA", self.config.video.size), text, index)
+
+    def _paint(self, image: Image.Image, text: str, index: int) -> Image.Image:
         width, height = image.size
         scale = width / 1080
         center_x = round(width * 0.465)
@@ -72,8 +80,7 @@ class SubtitleEngine:
                       fill=self.config.subtitles.text_color, stroke_width=stroke,
                       stroke_fill=self.config.subtitles.stroke_color)
 
-        image.convert("RGB").save(output, quality=95, optimize=True)
-        return output
+        return image
 
     def write_srt(self, lines: list[str], durations: list[float]) -> Path:
         output = self.config.paths.output / "subtitles.srt"
