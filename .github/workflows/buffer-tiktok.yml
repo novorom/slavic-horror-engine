@@ -1,0 +1,66 @@
+name: Folklore TikTok via Buffer
+on:
+  workflow_run:
+    workflows: ["Daily Horror Reel Upload"]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Successful Daily Horror Reel Upload run ID (validation only)"
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: folklore-tiktok-buffer
+  cancel-in-progress: false
+jobs:
+  buffer-tiktok:
+    if: >-
+      ${{ github.repository == 'novorom/slavic-horror-engine' &&
+          (github.event_name == 'workflow_dispatch' ||
+           (github.event.workflow_run.conclusion == 'success' &&
+            github.event.workflow_run.event == 'schedule' &&
+            github.event.workflow_run.run_attempt == 1 &&
+            github.event.workflow_run.head_repository.full_name == github.repository)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout trusted branch
+        uses: actions/checkout@v4
+        with:
+          ref: master
+          persist-credentials: false
+      - name: Validate source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN_ID: ${{ inputs.source_run_id || github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          [[ "$INPUT_RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$INPUT_RUN_ID" |
+            jq -e --arg repo "$GITHUB_REPOSITORY" '
+              .path == ".github/workflows/youtube-upload.yml" and
+              .head_repository.full_name == $repo and
+              .head_branch == "master" and .conclusion == "success"'
+      - name: Download original episode and captions
+        uses: actions/download-artifact@v4
+        with:
+          name: slavic-horror-reel
+          path: validated-episode
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run_id || github.event.workflow_run.id }}
+      - name: Validate MP4 and publisher caption
+        run: |
+          test -s validated-episode/instagram.txt
+          python3 scripts/buffer_tiktok.py --video validated-episode/video.mp4 --caption validated-episode/tiktok.txt
+      - name: Submit to folklore TikTok via Buffer
+        if: >-
+          ${{ github.event_name == 'workflow_run' && github.run_attempt == 1 &&
+              vars.BUFFER_TIKTOK_ENABLED == 'true' }}
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+        run: |
+          python3 scripts/buffer_tiktok.py --video validated-episode/video.mp4 --caption validated-episode/tiktok.txt --publish
