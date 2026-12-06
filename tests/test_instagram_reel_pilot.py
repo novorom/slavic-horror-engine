@@ -77,7 +77,7 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(self.api.calls[2][2], self.mp4)
         body, key = self.api.calls[-1][2:]
         self.assertEqual(body["content"], self.caption)
-        self.assertEqual(body["platforms"], [{"platform": "instagram", "accountId": ACCOUNT}])
+        self.assertEqual(body["platforms"], [{"platform": "instagram", "accountId": ACCOUNT, "platformSpecificData": {"isAiGenerated": True}}])
         self.assertEqual(body["mediaItems"], [{"url": self.api.public, "type": "video"}])
         self.assertIs(body["publishNow"], True)
         self.api.public = "https://media.zernio.com/temp/another-upload.mp4"
