@@ -114,16 +114,12 @@ class GeminiStoryProvider(StoryProvider):
                 }
             )
         payload["scenes"] = [scene for scene in fixed_scenes if scene["text"]]
-        hook = str(payload.get("hook") or "").strip()
-        if not hook:
-            # Reuse an early complete line rather than invent a detail in the intro.
-            hook = next(
-                (scene["text"] for scene in payload["scenes"][:2]
-                 if 1 <= len(scene["text"].split()) <= 12),
-                "",
-            )
-            if not hook:
-                return self._fallback_story(monster)
+        hook = " ".join(str(payload.get("hook") or "").split())
+        first = payload["scenes"][0]["text"] if payload["scenes"] else ""
+        if not 1 <= len(hook.split()) <= 12 or hook.casefold() == " ".join(first.split()).casefold():
+            # The local episode owns its cold open; never add an ungrounded
+            # fallback line or narrate the model's first scene twice.
+            return self._fallback_story(monster)
         payload["hook"] = hook
 
         try:
