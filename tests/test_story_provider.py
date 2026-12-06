@@ -31,24 +31,28 @@ def test_cold_open_prompt_keeps_existing_story_shape() -> None:
     assert {"hook", "scenes", "ending_question", "social"} <= shape.keys()
 
 
-def test_missing_hook_reuses_an_early_story_detail(monkeypatch) -> None:
+def test_invalid_hook_uses_grounded_local_story(monkeypatch) -> None:
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     config = ProjectConfig.load("settings.yaml")
     provider = GeminiStoryProvider(config, configure_logging(config))
-    payload = {
-        "hook": " ",
-        "scenes": [
-            {"text": "El farol se apagó junto al río."},
-            {"text": "Algo golpeó por debajo de la madera."},
-            {"text": "El agua se quedó inmóvil."},
-            {"text": "Volvieron sin el farol."},
-        ],
-    }
-    story = provider._coerce_story(payload, "Leshy")
+    scenes = [
+        {"text": "El farol se apagó junto al río."},
+        {"text": "Algo golpeó por debajo de la madera."},
+        {"text": "El agua se quedó inmóvil."},
+        {"text": "Volvieron sin el farol."},
+    ]
 
-    assert story.hook == "El farol se apagó junto al río."
-    assert story.narration_lines()[0] == story.hook
-    assert len(story.scenes) == 4
+    for hook in (" ", "EL FAROL se apagó   junto al río.", "palabra " * 13):
+        story = provider._coerce_story({"hook": hook, "scenes": scenes}, "Leshy")
+        assert story.hook == "Bajo el hielo negro, algo respiró."
+        assert story.narration_lines()[0] == story.hook
+        assert story.hook != story.scenes[0].text
+        assert any("respira debajo del hielo negro" in scene.text for scene in story.scenes)
+
+    story = provider._coerce_story({"hook": "Algo apagó el farol desde el agua.", "scenes": scenes}, "Leshy")
+    assert story.hook == "Algo apagó el farol desde el agua."
+    assert story.scenes[0].text == scenes[0]["text"]
+    assert len(story.scenes) == len(scenes)
 
 
 def test_local_fallback_opens_on_story_action(monkeypatch) -> None:
