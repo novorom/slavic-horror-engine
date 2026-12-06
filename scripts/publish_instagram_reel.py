@@ -21,6 +21,7 @@ SOURCE_NAME = "Daily Horror Reel Upload"
 SOURCE_PATH = ".github/workflows/youtube-upload.yml"
 API_BASE = "https://zernio.com/api/v1"
 MAX_BYTES = 300_000_000
+CAPTION_HASHTAG = re.compile(r"(?<!\w)#[\w]+")
 
 
 class PilotError(RuntimeError):
@@ -51,6 +52,13 @@ def validate_run(run: dict, expected_id: str, *, live: bool) -> None:
         require(timedelta(0) <= age < timedelta(hours=18), "Source is outside the replay-safe window")
 
 
+def validate_caption(text: str) -> None:
+    require(0 < len(text.encode("utf-16-le")) // 2 <= 2200 and "\x00" not in text, "Invalid Instagram caption")
+    require(1 <= len(CAPTION_HASHTAG.findall(text)) <= 5, "Instagram caption needs 1 to 5 hashtags")
+    description = CAPTION_HASHTAG.sub("", text)
+    require(any(char.isalpha() for char in description), "Instagram caption needs a description beyond hashtags")
+
+
 def artifact_files(root: Path) -> tuple[Path, str]:
     mp4, caption = root / "video.mp4", root / "instagram.txt"
     require(all(p.is_file() and not p.is_symlink() for p in (mp4, caption)),
@@ -58,7 +66,7 @@ def artifact_files(root: Path) -> tuple[Path, str]:
     require(0 < mp4.stat().st_size <= MAX_BYTES, "MP4 is empty or over 300 MB")
     require(0 < caption.stat().st_size <= 8800, "Caption file is empty or too large")
     text = caption.read_text(encoding="utf-8").strip()
-    require(0 < len(text.encode("utf-16-le")) // 2 <= 2200 and "\x00" not in text, "Invalid Instagram caption")
+    validate_caption(text)
 
     probe = subprocess.run(
         ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-f", "mov", "-show_entries",
@@ -138,6 +146,7 @@ def canonical_handle(handle: str) -> str:
 
 
 def publish_reel(client: Zernio, mp4: Path, caption: str, run_id: str, account_id: str, handle: str) -> str:
+    validate_caption(caption)
     expected_handle = canonical_handle(handle)
     require(re.fullmatch(r"[0-9a-f]{24}", account_id), "Set the exact Zernio Instagram account ID")
     require(re.fullmatch(r"[a-z0-9._]{1,30}", expected_handle), "Set the exact expected Instagram @handle")
