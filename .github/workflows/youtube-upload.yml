@@ -36,6 +36,7 @@ jobs:
         run: python -m pytest -q
       
       - name: Generate video
+        id: generate_video
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
@@ -56,3 +57,17 @@ jobs:
             output/video.mp4 \
             "$TITLE" \
             "$DESCRIPTION"
+
+      - name: Archive video and captions for social autoposter
+        if: ${{ !cancelled() && steps.generate_video.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: slavic-horror-reel
+          path: |
+            output/video.mp4
+            output/instagram.txt
+            output/tiktok.txt
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
