@@ -1,0 +1,60 @@
+{
+  "title": "El Leshy y el farol",
+  "monster": "Leshy",
+  "hook": "Si el bosque te llama por tu nombre, no le respondas.",
+  "scenes": [
+    {
+      "index": 1,
+      "text": "Iván se adentró en el bosque con su farol.",
+      "image_prompt": "Illustrated scene 1"
+    },
+    {
+      "index": 2,
+      "text": "Pronto descubrió que sus propias huellas daban vueltas.",
+      "image_prompt": "Illustrated scene 2"
+    },
+    {
+      "index": 3,
+      "text": "De un soplo se apagó la luz del farol.",
+      "image_prompt": "Illustrated scene 3"
+    },
+    {
+      "index": 4,
+      "text": "Entre la niebla apareció el guardián del bosque.",
+      "image_prompt": "Illustrated scene 4"
+    },
+    {
+      "index": 5,
+      "text": "El Leshy señaló tres caminos. Solo uno llevaba a casa.",
+      "image_prompt": "Illustrated scene 5"
+    },
+    {
+      "index": 6,
+      "text": "Iván se puso el abrigo al revés, como enseñaba la abuela.",
+      "image_prompt": "Illustrated scene 6"
+    },
+    {
+      "index": 7,
+      "text": "Entonces, al amanecer, el río le mostró la salida.",
+      "image_prompt": "Illustrated scene 7"
+    },
+    {
+      "index": 8,
+      "text": "Al volver a casa, encontró una rama en el umbral.",
+      "image_prompt": "Illustrated scene 8"
+    }
+  ],
+  "ending_question": "¿Y si el Leshy solo quería mostrarle el camino?",
+  "social": {
+    "youtube_title": "El Leshy y el farol | Cuento eslavo ilustrado #Shorts",
+    "youtube_description": "Iván se pierde en el bosque y se cruza con el Leshy, su misterioso guardián. Una versión breve y original inspirada en el folclore eslavo, con diez ilustraciones y narración en español.",
+    "instagram_caption": "",
+    "tiktok_caption": "",
+    "hashtags": [
+      "#FolcloreEslavo",
+      "#Cuentos",
+      "#Shorts"
+    ]
+  },
+  "created_at": "2026-12-05T13:07:48.605279Z"
+}

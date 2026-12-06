@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 from pathlib import Path
 
@@ -20,15 +21,21 @@ class ImageEngine:
         self.image_dir.mkdir(parents=True, exist_ok=True)
 
     def generate_scene_images(self, story: Story) -> list[Path]:
-        paths: list[Path] = []
+        expected_indices = list(range(1, len(story.scenes) + 1))
+        if not expected_indices or [scene.index for scene in story.scenes] != expected_indices:
+            raise RuntimeError("Story scenes must have consecutive indices starting at one")
+
+        paths: list[Path] = [
+            self._generate_checked(
+                f"Opening establishing shot for {story.monster}, {story.scenes[0].image_prompt}",
+                self.image_dir / "scene_00.jpg",
+            )
+        ]
         for scene in story.scenes:
             output = self.image_dir / f"scene_{scene.index:02}.jpg"
             self.logger.info("Generating image %s/%s", scene.index, len(story.scenes))
-            path = self.provider.generate_image(scene.image_prompt, output)
-            if not verify_image(path, self.config.video.size):
-                self.logger.warning("Image had wrong size after generation: %s", path)
-            paths.append(path)
-        
+            paths.append(self._generate_checked(scene.image_prompt, output))
+
         # Generate final question slide with monster face and name
         final_output = self.image_dir / f"scene_{len(story.scenes) + 1:02}.jpg"
         final_prompt = (
@@ -38,10 +45,11 @@ class ImageEngine:
             f"dark atmosphere, vertical composition, no text"
         )
         self.logger.info("Generating final question slide with monster portrait")
-        self.provider.generate_image(final_prompt, final_output)
-        if not verify_image(final_output, self.config.video.size):
-            self.logger.warning("Final question slide had wrong size after generation: %s", final_output)
-        
+        self._generate_checked(final_prompt, final_output)
+        paths.append(final_output)
+        if len({self._visual_digest(path) for path in paths}) != len(paths):
+            raise RuntimeError("Two scenes received the same illustration; refusing to publish")
+
         # Add monster name text to final slide
         try:
             img = Image.open(final_output)
@@ -76,7 +84,6 @@ class ImageEngine:
         except Exception as e:
             self.logger.warning("Failed to add monster name to final slide: %s", e)
         
-        paths.append(final_output)
         
         return paths
 
@@ -86,5 +93,19 @@ class ImageEngine:
             f"Terrifying close-up of {story.monster}, eye contact, most frightening moment, "
             "photorealistic horror thumbnail, vertical composition, no text"
         )
-        self.provider.generate_image(prompt, output)
-        return output
+        return self._generate_checked(prompt, output)
+
+    def _generate_checked(self, prompt: str, output: Path) -> Path:
+        generated = self.provider.generate_image(prompt, output)
+        if not verify_image(generated, self.config.video.size):
+            raise RuntimeError(f"Missing, unreadable or wrong-size illustration: {output.name}")
+        with Image.open(generated) as image:
+            preview = image.convert("L").resize((64, 64), Image.Resampling.BOX)
+            if preview.getextrema()[1] - preview.getextrema()[0] < 6:
+                raise RuntimeError(f"Blank or nearly uniform illustration: {output.name}")
+        return generated
+
+    @staticmethod
+    def _visual_digest(path: Path) -> str:
+        with Image.open(path) as image:
+            return hashlib.sha256(image.convert("RGB").tobytes()).hexdigest()

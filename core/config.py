@@ -19,8 +19,8 @@ class PathSettings(BaseModel):
 
 class ProviderSettings(BaseModel):
     story: str = "gemini"
-    image: str = "pollinations"
-    tts: str = "edge"
+    image: str = "local"
+    tts: str = "piper"
 
 
 class GeminiSettings(BaseModel):
@@ -39,8 +39,8 @@ class GeminiSettings(BaseModel):
 
 
 class PollinationsSettings(BaseModel):
-    base_url: str = "https://image.pollinations.ai/prompt"
-    model: str = "flux"
+    base_url: str = "https://gen.pollinations.ai/image"
+    model: str = "black-forest-labs/flux.1-schnell"
     width: int = 1216
     height: int = 2160
     enhance: bool = True

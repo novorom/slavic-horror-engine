@@ -13,9 +13,11 @@ from core.engines.story_engine import StoryEngine
 from core.engines.subtitle_engine import SubtitleEngine
 from core.engines.video_engine import VideoEngine
 from core.models.assets import RenderResult, SceneAssets
+from core.models.story import Story
 from core.providers.edge_tts_provider import EdgeTTSProvider
 from core.providers.gemini_provider import GeminiStoryProvider
-from core.providers.pollinations_provider import PollinationsImageProvider
+from core.providers.local_image_provider import LocalImageProvider
+from core.providers.piper_provider import PiperTTSProvider
 from core.providers.gtts_provider import GTTSProvider
 
 
@@ -24,25 +26,30 @@ class SlavicHorrorPipeline:
         self.config = config
         self.logger = logger
         self.story_engine = StoryEngine(config, GeminiStoryProvider(config, logger), logger)
-        self.image_engine = ImageEngine(config, PollinationsImageProvider(config, logger), logger)
-        
-        # Select TTS provider based on settings
-        if config.providers.tts == "gtts":
+        if config.providers.image != "local":
+            raise ValueError(f"Unsupported image provider: {config.providers.image}")
+        self.image_engine = ImageEngine(config, LocalImageProvider(config, logger), logger)
+
+        if config.providers.tts == "piper":
+            tts_provider = PiperTTSProvider(config, logger)
+        elif config.providers.tts == "gtts":
             tts_provider = GTTSProvider(config, logger)
-        else:
+        elif config.providers.tts == "edge":
             tts_provider = EdgeTTSProvider(config, logger)
-        
+        else:
+            raise ValueError(f"Unsupported narration provider: {config.providers.tts}")
+
         self.audio_engine = AudioEngine(config, tts_provider, logger)
         self.sound_engine = SoundEngine(config, logger)
         self.subtitle_engine = SubtitleEngine(config, logger)
         self.video_engine = VideoEngine(config, CameraEngine(), logger)
         self.publishing_engine = PublishingEngine(config, logger)
 
-    async def run(self) -> RenderResult:
+    async def run(self, story: Story | None = None) -> RenderResult:
         self.config.ensure_directories()
         self.logger.info("Starting Slavic Horror Engine v2")
 
-        story = self.story_engine.generate()
+        story = story if story is not None else self.story_engine.generate()
         story_path = self.publishing_engine.write_story(story)
         social_paths = self.publishing_engine.write_social_files(story)
 
@@ -83,85 +90,30 @@ class SlavicHorrorPipeline:
         assets: list[SceneAssets] = []
         durations: list[float] = []
         
-        # Match narration_lines: [hook, scene1.text, scene2.text, ..., ending_question]
-        # With images: [image1, image2, ..., image8, image8_reused]
-        # With audio: [hook_audio, scene1_audio, ..., scene8_audio, ending_audio]
-        
-        # Hook scene (index 0)
-        hook_audio = audio_paths[0]
-        hook_image = image_paths[0]
-        hook_duration = self.video_engine.audio_duration(hook_audio)
-        durations.append(hook_duration)
-        ambient_path, accent_path, whisper_path = self.sound_engine.prepare_scene_layers(
-            0, story.hook, hook_duration, is_final_scene=False
-        )
-        subtitle_image = self.subtitle_engine.burn(hook_image, story.hook, 0)
-        assets.append(
-            SceneAssets(
-                index=0,
-                text=story.hook,
-                image_path=hook_image,
-                subtitle_image_path=subtitle_image,
-                audio_path=hook_audio,
-                ambient_path=ambient_path,
-                accent_path=accent_path,
-                whisper_path=whisper_path,
-                stinger_path=None,
-                duration=hook_duration,
+        lines = story.narration_lines()
+        expected = len(story.scenes) + 2
+        if not (len(lines) == len(image_paths) == len(audio_paths) == expected):
+            raise RuntimeError(
+                f"Expected {expected} narrated slides; "
+                f"got {len(image_paths)} illustrations and {len(audio_paths)} audio tracks"
             )
-        )
-        
-        # Regular scenes (indices 1-8)
-        # image_paths now includes: [hook_image, scene1, scene2, ..., sceneN, final_portrait]
-        # audio_paths includes: [hook_audio, scene1_audio, ..., sceneN_audio, ending_question_audio]
-        regular_image_count = len(image_paths) - 2  # Exclude hook and final portrait
-        for scene_index, (scene, image_path, audio_path) in enumerate(
-            zip(story.scenes, image_paths[1:regular_image_count+1], audio_paths[1:len(story.scenes)+1]), start=1
+        if len(set(image_paths)) != expected or len(set(audio_paths)) != expected:
+            raise RuntimeError("Each slide must have its own illustration and audio track")
+
+        for index, (text, image_path, audio_path) in enumerate(
+            zip(lines, image_paths, audio_paths, strict=True)
         ):
+            final = index == expected - 1
             duration = self.video_engine.audio_duration(audio_path)
             durations.append(duration)
-            ambient_path, accent_path, whisper_path = self.sound_engine.prepare_scene_layers(
-                scene_index, scene.text, duration, is_final_scene=False
+            ambient, accent, whisper = self.sound_engine.prepare_scene_layers(
+                index, text, duration, is_final_scene=final
             )
-            subtitle_image = self.subtitle_engine.burn(image_path, scene.text, scene_index)
-            assets.append(
-                SceneAssets(
-                    index=scene_index,
-                    text=scene.text,
-                    image_path=image_path,
-                    subtitle_image_path=subtitle_image,
-                    audio_path=audio_path,
-                    ambient_path=ambient_path,
-                    accent_path=accent_path,
-                    whisper_path=whisper_path,
-                    stinger_path=None,
-                    duration=duration,
-                )
-            )
-        
-        # Final question scene (index 9)
-        final_audio = audio_paths[-1]
-        final_image = image_paths[-1]  # This is now the monster portrait with name
-        final_duration = self.video_engine.audio_duration(final_audio)
-        durations.append(final_duration)
-        ambient_path, accent_path, whisper_path = self.sound_engine.prepare_scene_layers(
-            9, story.ending_question, final_duration, is_final_scene=True
-        )
-        stinger_path = self.sound_engine.prepare_final_stinger(9, story.ending_question, final_duration)
-        subtitle_image = self.subtitle_engine.burn(final_image, story.ending_question, 9)
-        assets.append(
-            SceneAssets(
-                index=9,
-                text=story.ending_question,
-                image_path=final_image,
-                subtitle_image_path=subtitle_image,
-                audio_path=final_audio,
-                ambient_path=ambient_path,
-                accent_path=accent_path,
-                whisper_path=whisper_path,
-                stinger_path=stinger_path,
-                duration=final_duration,
-            )
-        )
-
+            stinger = self.sound_engine.prepare_final_stinger(index, text, duration) if final else None
+            subtitle_image = self.subtitle_engine.burn(image_path, text, index)
+            assets.append(SceneAssets(
+                index=index, text=text, image_path=image_path, subtitle_image_path=subtitle_image,
+                audio_path=audio_path, ambient_path=ambient, accent_path=accent,
+                whisper_path=whisper, stinger_path=stinger, duration=duration,
+            ))
         return assets, durations
