@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import logging
+import math
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageChops, ImageEnhance
 
 from core.config import ProjectConfig
-from core.engines.camera_engine import CameraEngine
+from core.engines.camera_engine import CameraEngine, CameraMove
+from core.engines.subtitle_engine import SubtitleEngine
 from core.models.assets import SceneAssets
 from core.utils.image import cover_resize
 
@@ -34,7 +36,8 @@ class VideoEngine:
         clips = []
         audio_clips = []
         mixed_audio_clips = []
-        for asset in assets:
+        captions = SubtitleEngine(self.config, self.logger)
+        for position, asset in enumerate(assets):
             audio = mp.AudioFileClip(str(asset.audio_path))
             audio_clips.append(audio)
             duration = max(float(audio.duration or asset.duration), 1.0)
@@ -79,7 +82,15 @@ class VideoEngine:
                 clip_duration = max(clip_duration, stinger_start + float(stinger.duration or self.config.audio.final_stinger_tail_seconds))
             else:
                 stinger = None
-            video = self._animated_image_clip(asset.subtitle_image_path, asset.index, clip_duration)
+            bookend = "opening" if position == 0 else "ending" if position == len(assets) - 1 else None
+            if bookend:
+                # Move the artwork under, rather than with, the original subtitle.
+                video = self._animated_image_clip(
+                    asset.image_path, asset.index, clip_duration,
+                    bookend=bookend, caption=captions.overlay(asset.text, asset.index),
+                )
+            else:
+                video = self._animated_image_clip(asset.subtitle_image_path, asset.index, clip_duration)
             mixed_audio = mp.CompositeAudioClip(audio_layers)
             mixed_audio_clips.append(mixed_audio)
             clips.append(video.with_audio(mixed_audio))
@@ -136,14 +147,26 @@ class VideoEngine:
                 start += slide.duration
         self.logger.info("Verified %s slides in encoded video", len(slides))
 
-    def _animated_image_clip(self, image_path: Path, scene_index: int, duration: float):
+    def _animated_image_clip(self, image_path: Path, scene_index: int, duration: float,
+                             *, bookend: str | None = None, caption: Image.Image | None = None):
         import moviepy as mp
 
         target_width, target_height = self.config.video.size
-        image = Image.open(image_path).convert("RGB")
+        with Image.open(image_path) as source:
+            image = source.convert("RGB")
         if image.size != self.config.video.size:
             image = cover_resize(image, self.config.video.size)
         move = self.camera.move_for_scene(scene_index)
+        glow = None
+        if bookend == "opening":
+            move = CameraMove(1.0, 1.085, (0.50, 0.50), (0.49, 0.47))
+            # Only warm, already-lit parts of the illustration gain a soft pulse.
+            red, green, blue = image.split()
+            warmth = ImageChops.subtract(red, blue).point(lambda n: min(255, n * 3))
+            brightness = ImageChops.darker(red, green).point(lambda n: max(0, min(255, (n - 85) * 2)))
+            glow = ImageChops.multiply(warmth, brightness)
+        elif bookend == "ending":
+            move = CameraMove(1.04, 1.07, (0.50, 0.50), (0.50, 0.49))
 
         def frame_function(t: float):
             zoom, cx, cy = self.camera.interpolate(move, t, duration)
@@ -155,7 +178,20 @@ class VideoEngine:
             top = int((new_height - target_height) * cy)
             left = min(max(left, 0), new_width - target_width)
             top = min(max(top, 0), new_height - target_height)
-            frame = frame.crop((left, top, left + target_width, top + target_height))
+            crop = (left, top, left + target_width, top + target_height)
+            frame = frame.crop(crop)
+            if glow is not None:
+                pulse = (1 - math.cos(math.tau * t * 0.8)) / 2
+                mask = glow.resize((new_width, new_height), Image.Resampling.BILINEAR).crop(crop)
+                frame = Image.composite(ImageEnhance.Brightness(frame).enhance(1 + 0.23 * pulse), frame, mask)
+            elif bookend == "ending":
+                # Keep the shot legible until the last beat and never darken the text.
+                fade_seconds = min(1.2, duration * 0.28)
+                progress = max(0.0, min(1.0, (t - (duration - fade_seconds)) / fade_seconds))
+                eased = progress * progress * (3 - 2 * progress)
+                frame = ImageEnhance.Brightness(frame).enhance(1 - 0.86 * eased)
+            if caption is not None:
+                frame.paste(caption, (0, 0), caption)
             
             # Add watermark if enabled
             if hasattr(self.config, 'watermark') and self.config.watermark.enabled:
