@@ -96,7 +96,6 @@ class GeminiStoryProvider(StoryProvider):
     def _coerce_story(self, payload: dict[str, Any], monster: str) -> Story:
         payload.setdefault("monster", monster)
         payload.setdefault("title", f"La leyenda de {monster}")
-        payload.setdefault("hook", "Nunca respondas si el bosque dice tu nombre.")
         payload["ending_question"] = self._normalize_ending_question(
             str(payload.get("ending_question") or ""),
             monster,
@@ -115,6 +114,13 @@ class GeminiStoryProvider(StoryProvider):
                 }
             )
         payload["scenes"] = [scene for scene in fixed_scenes if scene["text"]]
+        hook = " ".join(str(payload.get("hook") or "").split())
+        first = payload["scenes"][0]["text"] if payload["scenes"] else ""
+        if not 1 <= len(hook.split()) <= 12 or hook.casefold() == " ".join(first.split()).casefold():
+            # The local episode owns its cold open; never add an ungrounded
+            # fallback line or narrate the model's first scene twice.
+            return self._fallback_story(monster)
+        payload["hook"] = hook
 
         try:
             story = Story.model_validate(payload)
@@ -179,7 +185,7 @@ class GeminiStoryProvider(StoryProvider):
         return Story(
             title=f"La puerta de {monster}",
             monster=monster,
-            hook="Nunca respondas si el bosque dice tu nombre.",
+            hook="Bajo el hielo negro, algo respiró.",
             scenes=[
                 StoryScene(index=i, text=text, image_prompt=f"{prompt}, vertical 9:16, no text")
                 for i, (text, prompt) in enumerate(scenes[: self.config.story.scene_count], start=1)

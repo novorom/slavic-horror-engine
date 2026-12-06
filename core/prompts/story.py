@@ -14,9 +14,11 @@ Language: Spanish
 Scene count: {scene_count}
 
 Rules:
-- The first line is an AGGRESSIVE hook that stops scrolling immediately.
-- Use phrases like: "No volverás a dormir", "Te están observando", "No corras"
-- Address the viewer directly: "Tú, que estás viendo esto..."
+- "hook" is the first spoken line. Start inside the action, in one Spanish sentence of at most 12 words.
+- Show a tangible action or uncanny detail that actually happens in this episode; imply danger without revealing the ending or inventing a detail.
+- No greeting, channel intro, generic warning or "Tú, que estás viendo esto". Start with the story, not an announcement.
+- Scene 1 should continue or ground the opening without repeating the hook verbatim.
+- Example only: "Bajo el hielo negro, algo respiró." Use a different detail from this episode.
 - Every scene has 5-12 words.
 - Escalate fear every scene.
 - ÚLTIMA ESCENA — PREGUNTA VIRAL.
