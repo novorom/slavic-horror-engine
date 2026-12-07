@@ -22,7 +22,9 @@ jobs:
       ${{ github.repository == 'novorom/slavic-horror-engine' &&
           (github.event_name == 'workflow_dispatch' ||
            (github.event.workflow_run.conclusion == 'success' &&
-            github.event.workflow_run.event == 'schedule' &&
+            (github.event.workflow_run.event == 'schedule' ||
+             (github.event.workflow_run.event == 'workflow_dispatch' &&
+              github.event.workflow_run.display_title == 'Folklore manual test - TikTok approved')) &&
             github.event.workflow_run.run_attempt == 1 &&
             github.event.workflow_run.head_repository.full_name == github.repository)) }}
     runs-on: ubuntu-latest
@@ -37,14 +39,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_RUN_ID: ${{ inputs.source_run_id || github.event.workflow_run.id }}
+          LIVE_SOURCE_EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           [[ "$INPUT_RUN_ID" =~ ^[0-9]+$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$INPUT_RUN_ID" |
-            jq -e --arg repo "$GITHUB_REPOSITORY" '
+            jq -e --arg repo "$GITHUB_REPOSITORY" --arg trigger "$LIVE_SOURCE_EVENT" '
               .path == ".github/workflows/youtube-upload.yml" and
               .head_repository.full_name == $repo and
-              .head_branch == "master" and .conclusion == "success"'
+              .head_branch == "master" and .conclusion == "success" and
+              ($trigger == "workflow_dispatch" or
+                ($trigger == "workflow_run" and .run_attempt == 1 and
+                  (.event == "schedule" or
+                   (.event == "workflow_dispatch" and .display_title == "Folklore manual test - TikTok approved"))))'
       - name: Download original episode and captions
         uses: actions/download-artifact@v4
         with:
