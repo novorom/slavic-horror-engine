@@ -1,0 +1,50 @@
+name: Folklore CPU illustrations smoke test
+
+on:
+  pull_request:
+    paths:
+      - core/providers/local_image_provider.py
+      - .github/workflows/folklore-cpu-smoke.yml
+
+permissions:
+  contents: read
+
+jobs:
+  cpu-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q
+      - name: Generate and safety-check three different illustrations without credentials
+        run: |
+          timeout --kill-after=10s 300s python -u - <<'PY'
+          import hashlib
+          import logging
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from PIL import Image
+          from core.config import ProjectConfig
+          from core.providers.local_image_provider import LocalImageProvider
+
+          logging.basicConfig(level=logging.INFO)
+          config = ProjectConfig.load(Path("settings.yaml"))
+          provider = LocalImageProvider(config, logging.getLogger("cpu-smoke"))
+          prompts = [
+              "Opening shot of an amber wheat field near a Slavic village, mist in the valley",
+              "An old wooden windmill by a blue river surrounded by pine trees at twilight",
+              "Close-up of the legendary Polewnik, an old guardian in a wide straw hat, soft amber light",
+          ]
+          digests = set()
+          with TemporaryDirectory() as tmp:
+              for index, prompt in enumerate(prompts):
+                  image_path = provider.generate_image(prompt, Path(tmp) / f"{index}.jpg")
+                  with Image.open(image_path) as image:
+                      assert image.size == config.video.size, image.size
+                      digests.add(hashlib.sha256(image.convert("RGB").tobytes()).hexdigest())
+          assert len(digests) == len(prompts)
+          PY
