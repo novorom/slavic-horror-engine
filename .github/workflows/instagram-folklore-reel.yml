@@ -10,7 +10,11 @@ on:
       source_run_id:
         description: "Successful scheduled folklore run ID (dry run only)"
         type: string
-        required: true
+        required: false
+      check_billing:
+        description: "Read-only verification only (no media upload or publication)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,10 +25,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check-billing:
+    if: github.repository == 'novorom/slavic-horror-engine' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.check_billing
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Confirm Instagram account and free allowance without sending
+        env:
+          FOLKLORE_INSTAGRAM_HANDLE: ${{ vars.FOLKLORE_INSTAGRAM_HANDLE }}
+          ZERNIO_INSTAGRAM_ACCOUNT_ID: ${{ secrets.FOLKLORE_ZERNIO_INSTAGRAM_ACCOUNT_ID }}
+          ZERNIO_BILLING_READ_KEY: ${{ secrets.ZERNIO_BILLING_READ_KEY }}
+        run: python3 scripts/publish_instagram_reel.py --check-billing
+
   verify-and-publish:
     if: >-
       github.repository == 'novorom/slavic-horror-engine' &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && !inputs.check_billing && inputs.source_run_id != '') ||
         (github.event_name == 'workflow_run' &&
           vars.FOLKLORE_INSTAGRAM_REELS_ENABLED == 'true' &&
           github.run_attempt == 1 &&
@@ -85,6 +105,7 @@ jobs:
           FOLKLORE_INSTAGRAM_REELS_ENABLED: ${{ vars.FOLKLORE_INSTAGRAM_REELS_ENABLED }}
           FOLKLORE_INSTAGRAM_HANDLE: ${{ vars.FOLKLORE_INSTAGRAM_HANDLE }}
           ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}
+          ZERNIO_BILLING_READ_KEY: ${{ secrets.ZERNIO_BILLING_READ_KEY }}
           ZERNIO_INSTAGRAM_ACCOUNT_ID: ${{ secrets.FOLKLORE_ZERNIO_INSTAGRAM_ACCOUNT_ID }}
         run: |
           python3 scripts/publish_instagram_reel.py --live --source-run-id "$SOURCE_RUN_ID" --run-json "$RUNNER_TEMP/folklore-source.json" --artifact "$RUNNER_TEMP/folklore-social"
