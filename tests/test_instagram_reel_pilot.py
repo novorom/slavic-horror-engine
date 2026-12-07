@@ -32,6 +32,7 @@ class MockApi:
     def __init__(self):
         self.calls = []
         self.account = {"_id": ACCOUNT, "platform": "instagram", "isActive": True, "username": HANDLE}
+        self.allowance = {"billingSystem": "metronome", "hasAccess": True, "usage": {"connectedAccounts": 2}}
         self.storage = "https://example.r2.cloudflarestorage.com/temp/abc.mp4?signature=hidden"
         self.public = "https://media.zernio.com/temp/abc.mp4"
         self.result = {"platform": "instagram", "status": "published", "accountId": {"_id": ACCOUNT},
@@ -41,6 +42,8 @@ class MockApi:
         self.calls.append((method, path, body, idempotency_key))
         if path.startswith("/accounts?"):
             return {"accounts": [self.account]}
+        if path == "/usage":
+            return self.allowance
         if path == "/media/presign":
             return {"uploadUrl": self.storage, "publicUrl": self.public}
         if path == "/posts":
@@ -64,14 +67,17 @@ class PilotTests(unittest.TestCase):
         self.run.write_text(json.dumps(run_fixture()), encoding="utf-8")
         self.args = ["--source-run-id", SOURCE, "--run-json", str(self.run), "--artifact", str(self.root)]
         self.api = MockApi()
+        self.billing = MockApi()
 
     def post(self):
-        return reel.publish_reel(self.api, self.mp4, self.caption, SOURCE, ACCOUNT, "@" + HANDLE.upper())
+        return reel.publish_reel(self.api, self.mp4, self.caption, SOURCE, ACCOUNT, "@" + HANDLE.upper(), self.billing)
 
     def test_routes_one_original_video_and_caption_to_exact_account(self):
         self.assertEqual(self.post(), "https://www.instagram.com/reel/Ab12_/")
         self.assertEqual([x[0] for x in self.api.calls], ["GET", "POST", "PUT", "POST"])
         self.assertIn("search=" + ACCOUNT, self.api.calls[0][1])
+        self.assertIn("search=" + ACCOUNT, self.billing.calls[0][1])
+        self.assertEqual(self.billing.calls[1], ("GET", "/usage", None, None))
         self.assertEqual(self.api.calls[1][2], {"filename": "folklore-12345.mp4", "contentType": "video/mp4",
                                                "size": self.mp4.stat().st_size})
         self.assertEqual(self.api.calls[2][2], self.mp4)
@@ -92,6 +98,22 @@ class PilotTests(unittest.TestCase):
                 with self.assertRaises(reel.PilotError):
                     self.post()
                 self.assertEqual([x[0] for x in self.api.calls], ["GET"])
+
+    def test_allowance_failure_stops_before_publisher_is_used(self):
+        for overrides in ({"hasAccess": False}, {"billingSystem": "other"}, {"usage": {"connectedAccounts": 3}}):
+            with self.subTest(overrides=overrides):
+                self.billing = MockApi()
+                self.billing.allowance.update(overrides)
+                with self.assertRaisesRegex(reel.PilotError, "free allowance"):
+                    self.post()
+                self.assertEqual(self.api.calls, [])
+
+    def test_billing_reader_wrong_account_stops_before_publisher_is_used(self):
+        self.billing.account["username"] = "other"
+        with self.assertRaises(reel.PilotError):
+            self.post()
+        self.assertEqual([x[0] for x in self.billing.calls], ["GET"])
+        self.assertEqual(self.api.calls, [])
 
     def test_account_missing_from_response_does_not_confirm_publication(self):
         self.api.result.pop("accountId")
