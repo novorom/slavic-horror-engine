@@ -1,0 +1,43 @@
+name: Complete folklore render (no publication)
+
+on:
+  push:
+    branches: [dot/folklore-render-dry-run]
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - name: Render a full episode from a fictional test fixture
+        run: |
+          cat > /tmp/folklore-test.json <<'STORY'
+          {"title":"El molino de la niebla","monster":"Polewnik","hook":"En este pueblo, el molino solo gira cuando nadie lo mira.","scenes":[{"index":1,"text":"Un molino abandonado volvió a girar cuando cayó la niebla.","image_prompt":"A wooden windmill in an abandoned village, amber dusk and low mist"},{"index":2,"text":"Elena encontró huellas húmedas en mitad del campo seco.","image_prompt":"Black soil and a trail of footprints in dry amber wheat, low camera angle"},{"index":3,"text":"El molinero le había advertido que no siguiera ninguna luz.","image_prompt":"An old miller gestures beside a pine cottage, dramatic evening light"},{"index":4,"text":"Una linterna verde apareció junto a la rueda del molino.","image_prompt":"An eerie green lantern glowing by a wooden mill wheel, deep blue dusk"},{"index":5,"text":"La luz se movió hacia el río sin tocar la hierba.","image_prompt":"A green sphere of light over a silver river, refracted in the water"},{"index":6,"text":"Entre los juncos, alguien dejó una campana de cobre.","image_prompt":"A small copper bell among tall river reeds, moonlight and mist"},{"index":7,"text":"Elena la hizo sonar y la niebla abrió un camino.","image_prompt":"A young woman rings a copper bell on a misty riverbank, fog parts"},{"index":8,"text":"Al amanecer, el molino estaba quieto y la campana había desaparecido.","image_prompt":"Quiet dawn beyond a windmill, an empty stone under warm morning light"}],"ending_question":"Si la niebla te llamara por tu nombre, ¿seguirías la luz?","social":{"youtube_title":"Polewnik: el molino de la niebla","youtube_description":"Una leyenda eslava sobre un guardián de los campos.","instagram_caption":"Una leyenda eslava entre campos y niebla. #Polewnik #FolcloreEslavo","tiktok_caption":"¿Seguirías la luz? #Polewnik #LeyendasEslavas","hashtags":["#Polewnik","#FolcloreEslavo"]}}
+          STORY
+          FOLKLORE_STORY_FILE=/tmp/folklore-test.json python -u main.py
+      - name: Decode and verify the MP4 without sending it anywhere
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import subprocess
+          p = Path("output")
+          video = p / "video.mp4"
+          probe = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", str(video)]))
+          track = next(s for s in probe["streams"] if s["codec_type"] == "video")
+          assert (track["width"], track["height"]) == (1080, 1920), track
+          assert any(s["codec_type"] == "audio" for s in probe["streams"])
+          assert float(probe["format"]["duration"]) >= 35, probe["format"]
+          for name in ("youtube.txt", "instagram.txt", "tiktok.txt"):
+              assert len((p / name).read_text().strip()) > 25, name
+          print("Verified vertical MP4 with audio and three captions:", probe["format"]["duration"], "seconds")
+          PY
+          ffmpeg -v error -xerror -i output/video.mp4 -f null -
