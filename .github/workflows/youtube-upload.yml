@@ -1,10 +1,16 @@
 name: Daily Horror Reel Upload
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_tiktok && 'Folklore manual test - TikTok approved' || 'Daily Horror Reel Upload' }}
 
 on:
   schedule:
     # Daily at 18:00 UTC, matching Classic.
     - cron: '0 18 * * *'
-  workflow_dispatch: # Allow manual trigger
+  workflow_dispatch:
+    inputs:
+      publish_tiktok:
+        description: "Also publish the new episode to the configured folklore TikTok account"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
