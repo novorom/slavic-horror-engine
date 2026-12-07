@@ -26,6 +26,7 @@ jobs:
       - name: Decode and verify the MP4 without sending it anywhere
         run: |
           python - <<'PY'
+          import json
           import re
           from pathlib import Path
           import subprocess
@@ -44,8 +45,13 @@ jobs:
           time = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", source)
           assert time, source
           duration = int(time[1]) * 3600 + int(time[2]) * 60 + float(time[3])
-          assert 35 <= duration <= 65, duration
+          metadata = json.loads((p / "metadata.json").read_text(encoding="utf-8"))
+          assert metadata["scene_count"] == 10, metadata["scene_count"]
+          # Metadata sums narration only; the rendered scenes also include sound tails.
+          assert max(35, float(metadata["duration"]) - 0.1) <= duration <= 120, (duration, metadata["duration"])
           for name in ("youtube.txt", "instagram.txt", "tiktok.txt"):
-              assert len((p / name).read_text(encoding="utf-8").strip()) > 25, name
+              caption = (p / name).read_text(encoding="utf-8").strip()
+              assert len(caption) > 25 and "Polewnik" in caption, name
+              assert 1 <= len(re.findall(r"(?<!\w)#[\w]+", caption)) <= 5, name
           print("Verified complete vertical MP4 decode with audio and three captions:", duration, "seconds")
           PY
