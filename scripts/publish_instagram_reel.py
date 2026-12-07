@@ -160,20 +160,10 @@ def verify_account(client: Zernio, account_id: str, handle: str) -> None:
 
 
 
-def verify_free_allowance(reader: Zernio, account_id: str, handle: str) -> None:
-    verify_account(reader, account_id, handle)
-    usage = reader.json_call("GET", "/usage")
-    count = (usage.get("usage") or {}).get("connectedAccounts")
-    require(usage.get("billingSystem") == "metronome" and usage.get("hasAccess") is True
-            and type(count) is int and 1 <= count <= 2,
-            "Could not verify the two-account free allowance; no upload attempted")
-
-
 def publish_reel(client: Zernio, mp4: Path, caption: str, run_id: str, account_id: str,
-                 handle: str, billing_reader: Zernio) -> str:
+                 handle: str) -> str:
     validate_caption(caption)
     require(re.fullmatch(r"[1-9][0-9]{0,20}", run_id), "Invalid source run ID")
-    verify_free_allowance(billing_reader, account_id, handle)
     verify_account(client, account_id, handle)
     presign = client.json_call("POST", "/media/presign", {
         "filename": f"folklore-{run_id}.mp4", "contentType": "video/mp4", "size": mp4.stat().st_size,
@@ -216,20 +206,8 @@ def main(argv=None) -> int:
     arg.add_argument("--run-json", type=Path)
     arg.add_argument("--artifact", type=Path)
     arg.add_argument("--live", action="store_true")
-    arg.add_argument("--check-billing", action="store_true")
     args = arg.parse_args(argv)
     try:
-        if args.check_billing:
-            require(not (args.live or args.artifact or args.run_json or args.source_run_id)
-                    and os.getenv("GITHUB_REPOSITORY") == REPOSITORY
-                    and os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch"
-                    and os.getenv("GITHUB_REF") == "refs/heads/master",
-                    "Billing check is read-only and requires the canonical manual workflow")
-            verify_free_allowance(Zernio(os.getenv("ZERNIO_BILLING_READ_KEY", "")),
-                                  os.getenv("ZERNIO_INSTAGRAM_ACCOUNT_ID", ""),
-                                  os.getenv("FOLKLORE_INSTAGRAM_HANDLE", ""))
-            print("Read-only verification passed: exact Instagram account and current free allowance. Nothing uploaded.")
-            return 0
         require(args.source_run_id and args.run_json, "Source run ID and metadata are required")
         if args.live:
             require(os.getenv("GITHUB_EVENT_NAME") == "workflow_run" and os.getenv("GITHUB_RUN_ATTEMPT") == "1"
@@ -242,8 +220,7 @@ def main(argv=None) -> int:
             if args.live:
                 permalink = publish_reel(Zernio(os.getenv("ZERNIO_API_KEY", "")), mp4, caption, args.source_run_id,
                                          os.getenv("ZERNIO_INSTAGRAM_ACCOUNT_ID", ""),
-                                         os.getenv("FOLKLORE_INSTAGRAM_HANDLE", ""),
-                                         Zernio(os.getenv("ZERNIO_BILLING_READ_KEY", "")))
+                                         os.getenv("FOLKLORE_INSTAGRAM_HANDLE", ""))
                 print(f"Confirmed Reel: {permalink}")
             else:
                 print(f"Dry run validated the original MP4 and caption ({len(caption)} characters). No Zernio calls.")
