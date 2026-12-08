@@ -68,6 +68,45 @@ class PilotTests(unittest.TestCase):
     def post(self):
         return reel.publish_reel(self.api, self.mp4, self.caption, SOURCE, ACCOUNT, "@" + HANDLE.upper())
 
+    def test_waits_for_delayed_permalink_using_only_reads(self):
+        post_id = "1" * 24
+        pending = {"platform": "instagram", "accountId": ACCOUNT, "status": "publishing"}
+        released = pending | {"status": "published", "platformPostUrl": "https://www.instagram.com/reel/Ab12_/"}
+        started = {"post": {"_id": post_id, "status": "publishing", "platforms": [pending]}}
+        live = {"post": {"_id": post_id, "status": "published", "platforms": [released]}}
+        calls = []
+        def read(path):
+            calls.append(path)
+            return live if len(calls) == 2 else started
+        with patch.object(reel.time, "sleep"):
+            self.assertEqual(reel.confirm_reel(read, started, ACCOUNT), released["platformPostUrl"])
+        self.assertEqual(calls, ["/posts/" + post_id] * 2)
+
+    def test_bounded_wait_and_wrong_post_id(self):
+        post_id = "1" * 24
+        pending = {"post": {"_id": post_id, "status": "publishing",
+                            "platforms": [{"platform": "instagram", "accountId": ACCOUNT, "status": "publishing"}]}}
+        with patch.object(reel.time, "sleep") as sleep:
+            with self.assertRaisesRegex(reel.PilotError, "still unconfirmed"):
+                reel.confirm_reel(lambda _: pending, pending, ACCOUNT)
+            self.assertEqual(sleep.call_count, 5)
+            with self.assertRaisesRegex(reel.PilotError, "post ID did not match"):
+                reel.confirm_reel(lambda _: {"post": pending["post"] | {"_id": "2" * 24}}, pending, ACCOUNT)
+
+    def test_terminal_failure_does_not_poll(self):
+        response = {"post": {"_id": "1" * 24, "status": "failed",
+                             "platforms": [{"platform": "instagram", "accountId": ACCOUNT, "status": "failed"}]}}
+        def never_read(_):
+            self.fail("A terminal failure must not poll")
+        with self.assertRaisesRegex(reel.PilotError, "publication failed"):
+            reel.confirm_reel(never_read, response, ACCOUNT)
+
+    def test_explicit_extra_can_publish_but_ordinary_manual_dispatch_cannot(self):
+        extra = run_fixture() | {"event": "workflow_dispatch", "display_title": reel.EXTRA_TITLE}
+        reel.validate_run(extra, SOURCE, live=True)
+        with self.assertRaises(reel.PilotError):
+            reel.validate_run(extra | {"display_title": reel.SOURCE_NAME}, SOURCE, live=True)
+
     def test_routes_one_original_video_and_caption_to_exact_account(self):
         self.assertEqual(self.post(), "https://www.instagram.com/reel/Ab12_/")
         self.assertEqual([x[0] for x in self.api.calls], ["GET", "POST", "PUT", "POST"])
