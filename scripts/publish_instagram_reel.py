@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import re
+import time
 import subprocess
 import sys
 from urllib.error import HTTPError, URLError
@@ -18,6 +19,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 REPOSITORY = "novorom/slavic-horror-engine"
 SOURCE_NAME = "Daily Horror Reel Upload"
+EXTRA_TITLE = "Folklore extra episode (YouTube, TikTok, Instagram)"
 SOURCE_PATH = ".github/workflows/youtube-upload.yml"
 API_BASE = "https://zernio.com/api/v1"
 MAX_BYTES = 300_000_000
@@ -41,7 +43,9 @@ def validate_run(run: dict, expected_id: str, *, live: bool) -> None:
         (run.get("repository", {}).get("full_name") == REPOSITORY, "Unexpected run repository"),
         (run.get("head_repository", {}).get("full_name") == REPOSITORY, "Unexpected head repository"),
         (run.get("head_branch") == "master", "Source is not master"),
-        (run.get("event") == "schedule", "Source is not a scheduled release"),
+        (run.get("event") == "schedule" or (
+            run.get("event") == "workflow_dispatch" and run.get("display_title") == EXTRA_TITLE
+        ), "Source is not scheduled or explicitly opted in"),
         (run.get("status") == "completed" and run.get("conclusion") == "success", "Source did not succeed"),
         (re.fullmatch(r"[0-9a-f]{40}", run.get("head_sha", "")), "Invalid source SHA"),
     ):
@@ -160,6 +164,43 @@ def verify_account(client: Zernio, account_id: str, handle: str) -> None:
 
 
 
+REEL_URL = re.compile(r"https://(?:www\.)?instagram\.com/(?:reel|p)/[A-Za-z0-9_-]+/?\Z")
+
+
+def confirm_reel(read_post, response, account_id):
+    """Check only the post already created; never repeat upload or creation."""
+    post = response.get("post") or {}
+    post_id = post.get("_id", "")
+    for delay in (0, 10, 15, 20, 25, 30):
+        if delay:
+            require(isinstance(post_id, str) and re.fullmatch(r"[a-fA-F0-9]{24}", post_id),
+                    "Zernio did not return a valid post ID; do not retry.")
+            time.sleep(delay)
+            post = read_post("/posts/" + post_id).get("post") or {}
+            require(post.get("_id") == post_id, "Zernio confirmation post ID did not match; do not retry.")
+        platforms = post.get("platforms")
+        if platforms is not None:
+            require(isinstance(platforms, list) and len(platforms) == 1
+                    and isinstance(platforms[0], dict),
+                    "Unexpected platform confirmation; do not retry.")
+            target = platforms[0]
+            account = target.get("accountId")
+            if isinstance(account, dict):
+                account = account.get("_id")
+            require(target.get("platform") == "instagram" and account == account_id,
+                    "Confirmation did not match the requested account; do not retry.")
+            status = target.get("status")
+            require(status not in ("failed", "cancelled") and post.get("status") not in
+                    ("failed", "cancelled", "partial"), "Zernio reports publication failed; do not retry.")
+            url = target.get("platformPostUrl")
+            if status == "published" and isinstance(url, str) and REEL_URL.fullmatch(url):
+                return url
+        else:
+            require(post.get("status") not in ("failed", "cancelled", "partial"),
+                    "Zernio reports publication failed; do not retry.")
+    raise PilotError("Instagram publication still unconfirmed; check the same post in Zernio. Do not repost.")
+
+
 def publish_reel(client: Zernio, mp4: Path, caption: str, run_id: str, account_id: str,
                  handle: str) -> str:
     validate_caption(caption)
@@ -184,19 +225,7 @@ def publish_reel(client: Zernio, mp4: Path, caption: str, run_id: str, account_i
         "publishNow": True,
         "metadata": {"sourceRepository": REPOSITORY, "sourceRunId": run_id},
     }, idempotency_key=key)
-    post = response["post"]
-    platforms = post["platforms"]
-    require(post.get("status") == "published" and len(platforms) == 1, "Reel publication is not confirmed")
-    target = platforms[0]
-    result_account = target.get("accountId")
-    if isinstance(result_account, dict):
-        result_account = result_account.get("_id")
-    url = target.get("platformPostUrl") or ""
-    require(target.get("platform") == "instagram" and result_account == account_id
-            and target.get("status") == "published"
-            and verified_https(url, hostname_ok=lambda h: h in ("www.instagram.com", "instagram.com"))
-            and re.fullmatch(r"/(?:reel|p)/[A-Za-z0-9_-]+/?", urlsplit(url).path),
-            "Expected a confirmed Instagram Reel URL for the exact account; do not retry")
+    url = confirm_reel(lambda path: client.json_call("GET", path), response, account_id)
     return "https://www.instagram.com" + urlsplit(url).path
 
 
