@@ -14,25 +14,32 @@ jobs:
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
         run: |
           python3 - <<'PY'
-          import json, os, re, urllib.request
+          import json, os, re, urllib.request, urllib.error
           post_id = "6b174ede471145638bdee510"
           expected_channel = "6b156ce55ead0a865d329984"
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self, *args, **kwargs):
                   return None
-          data = {"query": "query Verify($id: PostInput!) { post(input: $id) { id channelId channelService status schedulingType externalLink sentAt } }", "variables": {"id": {"id": post_id}}}
+          data = {"query": "query Verify($id: PostInput!) { post(input: $id) { id channel { id service } status externalLink } }", "variables": {"id": {"id": post_id}}}
           req = urllib.request.Request("https://api.buffer.com", data=json.dumps(data).encode(), headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["BUFFER_API_KEY"]}, method="POST")
           try:
               with urllib.request.build_opener(NoRedirect()).open(req, timeout=30) as reply:
-                  post = json.load(reply).get("data", {}).get("post")
+                  payload = json.load(reply)
+          except urllib.error.HTTPError as error:
+              raise SystemExit(f"Buffer read HTTP {error.code}; no write attempted") from None
           except Exception:
               raise SystemExit("Buffer read failed; no write attempted") from None
-          if not post or post.get("id") != post_id or post.get("channelId") != expected_channel or post.get("channelService","").lower() != "tiktok":
+          if payload.get("errors"):
+              msg = str((payload["errors"][0] or {}).get("message", ""))
+              field = re.search(r'Cannot query field "([a-zA-Z]+)"', msg)
+              raise SystemExit("Buffer GraphQL read rejected" + (f" for field {field.group(1)}" if field else "; no write attempted"))
+          post = (payload.get("data") or {}).get("post")
+          if not post or post.get("id") != post_id or (post.get("channel") or {}).get("id") != expected_channel or (post.get("channel") or {}).get("service","").lower() != "tiktok":
               raise SystemExit("Existing post did not match the approved TikTok channel")
           status = post.get("status", "")
           print("Buffer status:", status if re.fullmatch(r"[a-zA-Z_]{1,25}", status) else "unknown")
           url = post.get("externalLink") or ""
-          if post.get("schedulingType") == "automatic" and status == "sent" and re.fullmatch(r"https://(?:www\.)?tiktok\.com/@cuentosterroreslavo/video/[0-9]+/?", url):
+          if status == "sent" and re.fullmatch(r"https://(?:www\.)?tiktok\.com/@cuentosterroreslavo/video/[0-9]+/?", url):
               print("Confirmed TikTok:", url)
           else:
               print("No confirmed TikTok permalink; nothing submitted again.")
