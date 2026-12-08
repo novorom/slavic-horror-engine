@@ -1,10 +1,16 @@
 name: Daily Horror Reel Upload
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_extra_social && 'Folklore extra episode (YouTube, TikTok, Instagram)' || 'Daily Horror Reel Upload' }}
 
 on:
   schedule:
     # Daily at 18:00 UTC, matching Classic.
     - cron: '0 18 * * *'
-  workflow_dispatch: # Allow manual trigger
+  workflow_dispatch:
+    inputs:
+      publish_extra_social:
+        description: Publish this new episode to TikTok and Instagram as well as YouTube
+        type: boolean
+        default: false
 
 permissions:
   contents: read
