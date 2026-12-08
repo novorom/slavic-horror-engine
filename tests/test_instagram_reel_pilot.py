@@ -102,10 +102,20 @@ class PilotTests(unittest.TestCase):
             reel.confirm_reel(never_read, response, ACCOUNT)
 
     def test_explicit_extra_can_publish_but_ordinary_manual_dispatch_cannot(self):
-        extra = run_fixture() | {"event": "workflow_dispatch", "display_title": reel.EXTRA_TITLE}
+        extra = run_fixture() | {"event": "workflow_dispatch", "name": reel.EXTRA_TITLE, "display_title": reel.EXTRA_TITLE}
         reel.validate_run(extra, SOURCE, live=True)
         with self.assertRaises(reel.PilotError):
             reel.validate_run(extra | {"display_title": reel.SOURCE_NAME}, SOURCE, live=True)
+
+    def test_manual_recovery_is_only_for_the_verified_unsent_run(self):
+        env = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/master",
+               "GITHUB_RUN_ATTEMPT": "1", "FOLKLORE_INSTAGRAM_REELS_ENABLED": "true",
+               "FOLKLORE_INSTAGRAM_RECOVERY_APPROVED": "true"}
+        self.assertTrue(reel.live_invocation(reel.RECOVERY_SOURCE, env))
+        self.assertFalse(reel.live_invocation(SOURCE, env))
+        for field in ("GITHUB_REF", "GITHUB_RUN_ATTEMPT", "FOLKLORE_INSTAGRAM_RECOVERY_APPROVED",
+                      "FOLKLORE_INSTAGRAM_REELS_ENABLED"):
+            self.assertFalse(reel.live_invocation(reel.RECOVERY_SOURCE, env | {field: ""}))
 
     def test_routes_one_original_video_and_caption_to_exact_account(self):
         self.assertEqual(self.post(), "https://www.instagram.com/reel/Ab12_/")
