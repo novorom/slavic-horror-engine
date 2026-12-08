@@ -20,6 +20,7 @@ from uuid import NAMESPACE_URL, uuid5
 REPOSITORY = "novorom/slavic-horror-engine"
 SOURCE_NAME = "Daily Horror Reel Upload"
 EXTRA_TITLE = "Folklore extra episode (YouTube, TikTok, Instagram)"
+RECOVERY_SOURCE = "47952338264"
 SOURCE_PATH = ".github/workflows/youtube-upload.yml"
 API_BASE = "https://zernio.com/api/v1"
 MAX_BYTES = 300_000_000
@@ -39,7 +40,11 @@ def validate_run(run: dict, expected_id: str, *, live: bool) -> None:
     require(re.fullmatch(r"[1-9][0-9]{0,20}", expected_id), "Invalid source run ID")
     for condition, explanation in (
         (str(run.get("id")) == expected_id, "Run ID mismatch"),
-        (run.get("name") == SOURCE_NAME and run.get("path") == SOURCE_PATH, "Unexpected source workflow"),
+        (run.get("path") == SOURCE_PATH and
+         (run.get("name") == SOURCE_NAME or (
+             run.get("name") == EXTRA_TITLE and run.get("event") == "workflow_dispatch"
+             and run.get("display_title") == EXTRA_TITLE
+         )), "Unexpected source workflow"),
         (run.get("repository", {}).get("full_name") == REPOSITORY, "Unexpected run repository"),
         (run.get("head_repository", {}).get("full_name") == REPOSITORY, "Unexpected head repository"),
         (run.get("head_branch") == "master", "Source is not master"),
@@ -229,6 +234,16 @@ def publish_reel(client: Zernio, mp4: Path, caption: str, run_id: str, account_i
     return "https://www.instagram.com" + urlsplit(url).path
 
 
+def live_invocation(source_id, env):
+    event = env.get("GITHUB_EVENT_NAME")
+    regular = event == "workflow_run"
+    repair = (event == "workflow_dispatch" and source_id == RECOVERY_SOURCE
+              and env.get("GITHUB_REF") == "refs/heads/master"
+              and env.get("FOLKLORE_INSTAGRAM_RECOVERY_APPROVED") == "true")
+    return ((regular or repair) and env.get("GITHUB_RUN_ATTEMPT") == "1"
+            and env.get("FOLKLORE_INSTAGRAM_REELS_ENABLED") == "true")
+
+
 def main(argv=None) -> int:
     arg = argparse.ArgumentParser(description=__doc__)
     arg.add_argument("--source-run-id")
@@ -239,8 +254,7 @@ def main(argv=None) -> int:
     try:
         require(args.source_run_id and args.run_json, "Source run ID and metadata are required")
         if args.live:
-            require(os.getenv("GITHUB_EVENT_NAME") == "workflow_run" and os.getenv("GITHUB_RUN_ATTEMPT") == "1"
-                    and os.getenv("FOLKLORE_INSTAGRAM_REELS_ENABLED") == "true",
+            require(live_invocation(args.source_run_id, os.environ),
                     "Live Instagram publishing is not enabled for this invocation")
             require(args.artifact, "Live publishing needs an artifact")
         validate_run(json.loads(args.run_json.read_text(encoding="utf-8")), args.source_run_id, live=args.live)
