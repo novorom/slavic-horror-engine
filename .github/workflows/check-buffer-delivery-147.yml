@@ -1,4 +1,4 @@
-name: Verify existing Folklore TikTok delivery
+name: Read two existing TikTok post statuses
 on:
   push:
     branches: [dot/read-buffer-delivery-147]
@@ -14,33 +14,80 @@ jobs:
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
         run: |
           python3 - <<'PY'
-          import json, os, re, urllib.request, urllib.error
-          post_id = "6b174ede471145638bdee510"
-          expected_channel = "6b156ce55ead0a865d329984"
+          import json, os, re, urllib.error, urllib.request
+
+          targets = (
+              ("6b156ce55ead0a865d329984", "cuentosterroreslavo", "6b174ede471145638bdee510"),
+              ("6b156b395ead0a865d327a78", "clasicos_en_corto", "6b1750af47d203cbe2ca09e3"),
+          )
+
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self, *args, **kwargs):
                   return None
-          data = {"query": "query Verify($id: PostInput!) { post(input: $id) { id channel { id service } status externalLink } }", "variables": {"id": {"id": post_id}}}
-          req = urllib.request.Request("https://api.buffer.com", data=json.dumps(data).encode(), headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["BUFFER_API_KEY"]}, method="POST")
-          try:
-              with urllib.request.build_opener(NoRedirect()).open(req, timeout=30) as reply:
-                  payload = json.load(reply)
-          except urllib.error.HTTPError as error:
-              raise SystemExit(f"Buffer read HTTP {error.code}; no write attempted") from None
-          except Exception:
-              raise SystemExit("Buffer read failed; no write attempted") from None
-          if payload.get("errors"):
-              msg = str((payload["errors"][0] or {}).get("message", ""))
-              field = re.search(r'Cannot query field "([a-zA-Z]+)"', msg)
-              raise SystemExit("Buffer GraphQL read rejected" + (f" for field {field.group(1)}" if field else "; no write attempted"))
-          post = (payload.get("data") or {}).get("post")
-          if not post or post.get("id") != post_id or (post.get("channel") or {}).get("id") != expected_channel or (post.get("channel") or {}).get("service","").lower() != "tiktok":
-              raise SystemExit("Existing post did not match the approved TikTok channel")
-          status = post.get("status", "")
-          print("Buffer status:", status if re.fullmatch(r"[a-zA-Z_]{1,25}", status) else "unknown")
-          url = post.get("externalLink") or ""
-          if status == "sent" and re.fullmatch(r"https://(?:www\.)?tiktok\.com/@cuentosterroreslavo/video/[0-9]+/?", url):
-              print("Confirmed TikTok:", url)
-          else:
-              print("No confirmed TikTok permalink; nothing submitted again.")
+
+          def read(query, variables=None):
+              if not query.startswith("query "):
+                  raise ValueError("Only read queries are permitted")
+              req = urllib.request.Request(
+                  "https://api.buffer.com",
+                  data=json.dumps({"query": query, "variables": variables or {}}).encode(),
+                  headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["BUFFER_API_KEY"]},
+                  method="POST",
+              )
+              try:
+                  with urllib.request.build_opener(NoRedirect()).open(req, timeout=15) as reply:
+                      payload = json.load(reply)
+              except urllib.error.HTTPError as error:
+                  return None, f"HTTP {error.code}"
+              except (OSError, ValueError):
+                  return None, "transport error"
+              if payload.get("errors"):
+                  err = payload["errors"][0] or {}
+                  msg = str(err.get("message", ""))
+                  field = re.search(r'Cannot query field "([a-zA-Z]+)"', msg)
+                  return None, "GraphQL rejected" + (f" field {field.group(1)}" if field else "")
+              return payload.get("data") or {}, None
+
+          for channel_id, handle, post_id in targets:
+              result, error = read(
+                  'query Channel { channel(input: {id: "' + channel_id + '"}) { id name service organizationId } }'
+              )
+              channel = (result or {}).get("channel") or {}
+              if error or channel.get("id") != channel_id or channel.get("service", "").lower() != "tiktok" or channel.get("name", "").lstrip("@").lower() != handle:
+                  print(f"@{handle}: cannot verify channel ({error or 'mismatch'})")
+                  continue
+              after = None
+              for _ in range(2):
+                  result, error = read(
+                      """query Recent($input: PostsInput!, $after: String) {
+                        posts(first: 25, after: $after, input: $input) {
+                          edges { node { id channelId status externalLink notificationStatus } }
+                          pageInfo { hasNextPage endCursor }
+                        }
+                      }""",
+                      {"input": {"organizationId": channel["organizationId"], "filter": {"channelIds": [channel_id]}}, "after": after},
+                  )
+                  if error:
+                      print(f"@{handle}: cannot verify post list ({error})")
+                      break
+                  page = (result or {}).get("posts") or {}
+                  posts = [edge["node"] for edge in page.get("edges", [])]
+                  matches = [p for p in posts if p.get("id") == post_id and p.get("channelId") == channel_id]
+                  if matches:
+                      post = matches[0]
+                      status = str(post.get("status", ""))
+                      if not re.fullmatch(r"[a-zA-Z_]{1,25}", status):
+                          status = "unknown"
+                      print(f"@{handle}: exact post status {status}")
+                      url = post.get("externalLink") or ""
+                      if status == "sent" and post.get("notificationStatus") is None and re.fullmatch(r"https://(?:www\.)?tiktok\.com/@" + handle + r"/video/[0-9]+/?", url):
+                          print("Confirmed TikTok:", url)
+                      break
+                  paging = page.get("pageInfo") or {}
+                  after = paging.get("endCursor")
+                  if not after or not paging.get("hasNextPage"):
+                      print(f"@{handle}: existing post not in returned list; no resend")
+                      break
+              else:
+                  print(f"@{handle}: exact post not found in checked pages; no resend")
           PY
