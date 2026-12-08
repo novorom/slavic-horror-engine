@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       source_run_id:
-        description: "Successful scheduled folklore run ID (dry run only)"
+        description: "Successful scheduled or explicit extra folklore run ID (dry run only)"
         type: string
         required: true
 
@@ -30,7 +30,9 @@ jobs:
           github.run_attempt == 1 &&
           github.event.workflow_run.run_attempt == 1 &&
           github.event.workflow_run.conclusion == 'success' &&
-          github.event.workflow_run.event == 'schedule' &&
+          (github.event.workflow_run.event == 'schedule' ||
+           (github.event.workflow_run.event == 'workflow_dispatch' &&
+            github.event.workflow_run.display_title == 'Folklore extra episode (YouTube, TikTok, Instagram)')) &&
           github.event.workflow_run.head_branch == 'master' &&
           github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
