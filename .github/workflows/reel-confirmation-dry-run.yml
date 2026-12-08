@@ -1,0 +1,16 @@
+name: Reel confirmation regression (no publishing)
+on:
+  push:
+    branches: [dot/reel-confirmation-1208]
+    paths: ['.github/workflows/reel-confirmation-dry-run.yml']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tests/test_instagram_reel_pilot.py
