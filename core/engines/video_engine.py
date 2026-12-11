@@ -11,7 +11,7 @@ from core.config import ProjectConfig
 from core.engines.camera_engine import CameraEngine, CameraMove
 from core.engines.subtitle_engine import SubtitleEngine
 from core.models.assets import SceneAssets
-from core.utils.image import cover_resize
+from core.utils.image import cover_resize, grade_folklore_illustration
 
 
 class VideoEngine:
@@ -156,6 +156,9 @@ class VideoEngine:
             image = source.convert("RGB")
         if image.size != self.config.video.size:
             image = cover_resize(image, self.config.video.size)
+        # Interior slides already received the grade before subtitles were burned.
+        if bookend:
+            image = grade_folklore_illustration(image)
         move = self.camera.move_for_scene(scene_index)
         glow = None
         if bookend == "opening":
