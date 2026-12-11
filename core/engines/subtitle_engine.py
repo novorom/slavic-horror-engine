@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from core.config import ProjectConfig
-from core.utils.image import cover_resize
+from core.utils.image import cover_resize, grade_folklore_illustration
 from core.utils.text import srt_timestamp, wrap_subtitle
 
 
@@ -25,12 +25,12 @@ class SubtitleEngine:
             + text.encode("utf-8")
             + self.config.subtitles.model_dump_json().encode("utf-8")
         ).hexdigest()[:16]
-        output = self.subtitle_dir / f"safe_caption_v1_{index:02}_{identity}.jpg"
+        output = self.subtitle_dir / f"safe_caption_v2_{index:02}_{identity}.jpg"
         if output.exists():
             return output
 
         with Image.open(image_path) as source:
-            image = cover_resize(source, self.config.video.size).convert("RGBA")
+            image = grade_folklore_illustration(cover_resize(source, self.config.video.size)).convert("RGBA")
         self._paint(image, text, index).convert("RGB").save(output, quality=95, optimize=True)
         return output
 
