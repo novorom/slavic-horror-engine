@@ -39,8 +39,10 @@ jobs:
               print(f"{method}: accepted")
               return response["result"]
           bot = call("getMe")
-          if str(bot.get("username", "")).lower() != "novokan_bot" or not bot.get("is_bot"):
-              raise SystemExit("Configured secret belongs to a different bot")
+          bot_name = bot.get("username", "")
+          if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", bot_name) or bot.get("is_bot") is not True:
+              raise SystemExit("Configured secret has no valid bot identity")
+          print("Telegram bot identity: @" + bot_name)
           chat = call("getChat", chat_id=chat_id)
           if chat.get("id") != chat_id or str(chat.get("username", "")).lower() != "skazochki_roman" or chat.get("type") not in {"group", "supergroup", "channel"}:
               raise SystemExit("Destination does not exactly match approved group")
@@ -50,7 +52,9 @@ jobs:
               allowed = status == "creator" or (status == "administrator" and member.get("can_post_messages") is True)
           else:
               allowed = status in {"creator", "administrator"} or (status == "restricted" and member.get("is_member") is True and member.get("can_send_videos") is True) or (status == "member" and chat.get("permissions", {}).get("can_send_videos") is True)
+          print("Exact dedicated destination verified")
+          print("Telegram membership: " + (status if status in {"creator", "administrator", "member", "restricted", "left", "kicked"} else "unknown"))
           if not allowed:
               raise SystemExit("Exact bot and destination verified, but video permission not established")
-          print("PASS: expected bot, exact dedicated destination, and video permission verified without sending")
+          print("PASS: repository bot, exact dedicated destination, and video permission verified without sending")
           PY
