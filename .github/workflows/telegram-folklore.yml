@@ -46,6 +46,7 @@ jobs:
       ${{ github.repository == 'novorom/slavic-horror-engine' &&
           github.event_name == 'workflow_run' && github.ref == 'refs/heads/master' &&
           github.run_attempt == 1 && vars.FOLKLORE_TELEGRAM_ENABLED == 'true' &&
+          vars.FOLKLORE_TELEGRAM_LEGACY_ISOLATED == 'true' &&
           vars.FOLKLORE_TELEGRAM_ACTIVATE_AFTER != '' &&
           github.event.workflow_run.conclusion == 'success' &&
           github.event.workflow_run.event == 'schedule' &&
@@ -76,5 +77,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN: ${{ github.event.workflow_run.id }}
           FOLKLORE_TELEGRAM_BOT_TOKEN: ${{ secrets.FOLKLORE_TELEGRAM_BOT_TOKEN }}
+          FOLKLORE_TELEGRAM_LEGACY_ISOLATED: ${{ vars.FOLKLORE_TELEGRAM_LEGACY_ISOLATED }}
           FOLKLORE_TELEGRAM_ENABLED: ${{ vars.FOLKLORE_TELEGRAM_ENABLED }}
           FOLKLORE_TELEGRAM_ACTIVATE_AFTER: ${{ vars.FOLKLORE_TELEGRAM_ACTIVATE_AFTER }}
