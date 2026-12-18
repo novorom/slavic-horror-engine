@@ -11,11 +11,17 @@ import sys
 import urllib.error
 import urllib.request
 
+if __package__:
+    from .youtube_release_proof import PublicationUnconfirmed, verify_publication
+else:
+    from youtube_release_proof import PublicationUnconfirmed, verify_publication
+
 REPO = "novorom/slavic-horror-engine"
 PATH = ".github/workflows/youtube-upload.yml"
 CHAT = -1006012835412
 HANDLE = "skazochki_roman"
 BOT = "novokan_bot"
+YOUTUBE_CHANNEL = "https://www.youtube.com/@CuentosTerrorEslavo"
 
 
 class Stop(Exception):
@@ -48,7 +54,7 @@ def transport(url, *, data=None, headers=None, timeout=30):
         raise Stop("Non-JSON API response.") from None
 
 
-def validate_run(run, source_id, cutoff):
+def validate_run(run, source_id, cutoff, now=None):
     require(re.fullmatch(r"[1-9][0-9]{0,20}", source_id), "Invalid source ID.")
     require(
         str(run.get("id")) == source_id
@@ -65,7 +71,9 @@ def validate_run(run, source_id, cutoff):
     if cutoff:
         stamp = dt.datetime.fromisoformat(run["created_at"])
         start = dt.datetime.fromisoformat(cutoff)
-        require(stamp.tzinfo and start.tzinfo and stamp >= start, "Run predates activation.")
+        now = now or dt.datetime.now(dt.timezone.utc)
+        require(stamp.tzinfo and start.tzinfo and start <= stamp <= now
+                and now - stamp <= dt.timedelta(hours=12), "Run predates activation or is no longer fresh.")
 
 
 def read_episode(folder):
@@ -105,12 +113,15 @@ def check_target(telegram):
     require(allowed, "Bot video permission not verified.")
 
 
-def publish(telegram, claim, receipt, source_id, sha, video, caption):
+def publish(telegram, claim, receipt, source_id, youtube_id, sha, video, caption):
+    require(re.fullmatch(r"[A-Za-z0-9_-]{11}", youtube_id or ""), "YouTube publication is not confirmed.")
     check_target(telegram)
     digest = hashlib.sha256(video).hexdigest()
     prefix = "telegram-folklore-v1"
     if not claim(f"{prefix}/run/{source_id}", sha):
         return "Skipped: source run already claimed."
+    if not claim(f"{prefix}/youtube/{youtube_id}", sha):
+        return "Skipped: YouTube video already claimed."
     if not claim(f"{prefix}/media/{digest}", sha):
         return "Skipped: matching rendered media already claimed."
     # This is intentionally a single attempt. If the network fails after Telegram
@@ -133,7 +144,8 @@ def main():
     cutoff = os.getenv("FOLKLORE_TELEGRAM_ACTIVATE_AFTER", "")
     if mode == "publish":
         require(os.getenv("GITHUB_EVENT_NAME") == "workflow_run" and os.getenv("GITHUB_RUN_ATTEMPT") == "1"
-                and bool(cutoff) and os.getenv("FOLKLORE_TELEGRAM_ENABLED") == "true", "Live gate is closed.")
+                and bool(cutoff) and os.getenv("FOLKLORE_TELEGRAM_ENABLED") == "true"
+                and os.getenv("FOLKLORE_TELEGRAM_LEGACY_ISOLATED") == "true", "Live gate is closed.")
     headers = {"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json"}
     base = f"https://api.github.com/repos/{REPO}"
     status, run = transport(f"{base}/actions/runs/{source_id}", headers=headers)
@@ -141,9 +153,10 @@ def main():
     validate_run(run, source_id, cutoff if mode == "publish" else "")
     if mode == "source":
         return "Trusted source."
+    youtube_id = verify_publication(REPO, source_id, YOUTUBE_CHANNEL, os.environ["GH_TOKEN"])
     video, caption = read_episode(Path(folder))
     if mode == "dry-run":
-        return "Validated trusted episode; no Telegram access or claim."
+        return "Validated trusted episode and public YouTube receipt; no Telegram access or claim."
     token = os.environ.get("FOLKLORE_TELEGRAM_BOT_TOKEN", "")
     require(re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token), "Exact bot credential is not configured.")
 
@@ -177,13 +190,13 @@ def main():
                 return False
         raise Stop(f"Cannot atomically record publication state ({code}).")
 
-    return publish(telegram, claim, claim, source_id, run["head_sha"], video, caption)
+    return publish(telegram, claim, claim, source_id, youtube_id, run["head_sha"], video, caption)
 
 
 if __name__ == "__main__":
     try:
         print(main())
-    except Stop as exc:
+    except (Stop, PublicationUnconfirmed) as exc:
         print(f"Stopped: {exc}", file=sys.stderr)
         raise SystemExit(1)
     except Exception:
