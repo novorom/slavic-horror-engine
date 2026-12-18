@@ -1,0 +1,56 @@
+name: Telegram dedicated group read-only preflight
+on:
+  push:
+    branches: [dot/telegram-readonly-preflight]
+    paths: [.github/workflows/telegram-readonly-preflight.yml]
+permissions: {}
+jobs:
+  read-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify configured bot and video permission without sending
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.parse, urllib.request, urllib.error
+          token = os.environ.get("BOT_TOKEN", "")
+          chat_id = -1006012835412
+          if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token):
+              raise SystemExit("Protected secret missing or malformed")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect)
+          def call(method, **params):
+              assert method in {"getMe", "getChat", "getChatMember"}
+              url = "https://api.telegram.org/bot" + token + "/" + method
+              data = urllib.parse.urlencode(params).encode("ascii")
+              try:
+                  with opener.open(url, data=data, timeout=15) as result:
+                      response = json.load(result)
+              except urllib.error.HTTPError as error:
+                  raise SystemExit(f"{method}: HTTP {error.code}")
+              except Exception:
+                  raise SystemExit(f"{method}: request unavailable")
+              if response.get("ok") is not True:
+                  raise SystemExit(f"{method}: Telegram rejected request")
+              print(f"{method}: accepted")
+              return response["result"]
+          bot = call("getMe")
+          if str(bot.get("username", "")).lower() != "novokan_bot" or not bot.get("is_bot"):
+              raise SystemExit("Configured secret belongs to a different bot")
+          chat = call("getChat", chat_id=chat_id)
+          if chat.get("id") != chat_id or str(chat.get("username", "")).lower() != "skazochki_roman" or chat.get("type") not in {"group", "supergroup", "channel"}:
+              raise SystemExit("Destination does not exactly match approved group")
+          member = call("getChatMember", chat_id=chat_id, user_id=bot["id"])
+          status = member.get("status")
+          if chat["type"] == "channel":
+              allowed = status == "creator" or (status == "administrator" and member.get("can_post_messages") is True)
+          else:
+              allowed = status in {"creator", "administrator"} or (status == "restricted" and member.get("is_member") is True and member.get("can_send_videos") is True) or (status == "member" and chat.get("permissions", {}).get("can_send_videos") is True)
+          if not allowed:
+              raise SystemExit("Exact bot and destination verified, but video permission not established")
+          print("PASS: expected bot, exact dedicated destination, and video permission verified without sending")
+          PY
