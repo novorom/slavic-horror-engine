@@ -1,4 +1,5 @@
 import os
+from datetime import datetime
 from pathlib import Path
 import tempfile
 import unittest
@@ -29,13 +30,16 @@ class Delivery(unittest.TestCase):
         self.refs.add(key)
         return True
 
-    def go(self, source_id="12", media=b"movie"):
-        return mod.publish(self.tg, self.claim, self.claim, source_id, "a"*40, media, "story")
+    def go(self, source_id="12", media=b"movie", youtube_id="wwOfIArZe4g"):
+        return mod.publish(self.tg, self.claim, self.claim, source_id, youtube_id, "a"*40, media, "story")
 
     def test_sent_receipt_and_durable_duplicate_guards(self):
         self.assertIn("https://t.me/skazochki_roman/45", self.go())
         self.assertIn("already claimed", self.go())
-        self.assertIn("already claimed", self.go("13"))
+        self.assertIn("already claimed", self.go("13", media=b"other"))
+        self.assertIn("matching rendered media", self.go("14", youtube_id="llJbiq5Jxy8"))
+        with self.assertRaises(mod.Stop):
+            self.go("15", youtube_id="")
         self.assertEqual(self.sends, [(mod.CHAT, b"movie")])
         self.assertIn("telegram-folklore-v1/confirmed/12/45", self.refs)
 
@@ -86,7 +90,7 @@ class Delivery(unittest.TestCase):
         raw = dict(id=12, path=mod.PATH, head_repository={"full_name": mod.REPO},
                    head_branch="master", event="schedule", status="completed", conclusion="success",
                    run_attempt=1, head_sha="a"*40, created_at="2026-12-14T20:00:00Z")
-        mod.validate_run(raw, "12", "2026-12-14T19:00:00Z")
+        mod.validate_run(raw, "12", "2026-12-14T19:00:00Z", datetime.fromisoformat("2026-12-14T21:00:00Z"))
         with self.assertRaises(mod.Stop):
             mod.validate_run(raw, "12", "2026-12-15T00:00:00Z")
         for patch_data in ({"event":"workflow_dispatch"}, {"conclusion":"failure"}, {"run_attempt":2},
