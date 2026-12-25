@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 from core.config import ProjectConfig
@@ -17,6 +18,7 @@ from core.models.story import Story
 from core.providers.edge_tts_provider import EdgeTTSProvider
 from core.providers.gemini_provider import GeminiStoryProvider
 from core.providers.local_image_provider import LocalImageProvider
+from core.providers.cloudflare_hero import CloudflareHero
 from core.providers.piper_provider import PiperTTSProvider
 from core.providers.gtts_provider import GTTSProvider
 
@@ -49,6 +51,10 @@ class SlavicHorrorPipeline:
         self.config.ensure_directories()
         self.logger.info("Starting Slavic Horror Engine v2")
 
+        # A supplied file/fixture may contain private or third-party creative material.
+        # External processing is permitted here only for this pipeline's original generated story.
+        self.image_engine.hero_provider = (None if story is not None else CloudflareHero.from_env(
+            os.environ, self.image_engine.provider, self.config.video.size, self.logger))
         story = story if story is not None else self.story_engine.generate()
         story_path = self.publishing_engine.write_story(story)
         social_paths = self.publishing_engine.write_social_files(story)

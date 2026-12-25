@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -25,6 +26,8 @@ class ImageEngine:
         if not expected_indices or [scene.index for scene in story.scenes] != expected_indices:
             raise RuntimeError("Story scenes must have consecutive indices starting at one")
 
+        self._hero_paths = {self.image_dir / "scene_00.jpg": "opening",
+                            self.image_dir / f"scene_{len(story.scenes) + 1:02}.jpg": "ending"}
         paths: list[Path] = [
             self._generate_checked(
                 story.opening_image_prompt or f"Opening establishing shot for {story.monster}, {story.scenes[0].image_prompt}",
@@ -100,7 +103,21 @@ class ImageEngine:
         return self._generate_checked(prompt, output)
 
     def _generate_checked(self, prompt: str, output: Path) -> Path:
-        generated = self.provider.generate_image(prompt, output)
+        hero = getattr(self, "hero_provider", None)
+        slot = getattr(self, "_hero_paths", {}).get(output)
+        image = hero.try_frame(slot, prompt) if slot and hero is not None else None
+        if image is None:
+            generated = self.provider.generate_image(prompt, output)
+        else:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            with NamedTemporaryFile(dir=output.parent, suffix=".jpg", delete=False) as tmp:
+                candidate = Path(tmp.name)
+            try:
+                image.save(candidate, quality=95, optimize=True)
+                candidate.replace(output)
+            finally:
+                candidate.unlink(missing_ok=True)
+            generated = output
         if not verify_image(generated, self.config.video.size):
             raise RuntimeError(f"Missing, unreadable or wrong-size illustration: {output.name}")
         with Image.open(generated) as image:

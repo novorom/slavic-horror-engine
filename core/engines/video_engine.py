@@ -85,14 +85,11 @@ class VideoEngine:
             else:
                 stinger = None
             bookend = "opening" if position == 0 else "ending" if position == len(assets) - 1 else None
-            if bookend:
-                # Move the artwork under, rather than with, the original subtitle.
-                video = self._animated_image_clip(
-                    asset.image_path, asset.index, clip_duration,
-                    bookend=bookend, caption=captions.overlay(asset.text, asset.index),
-                )
-            else:
-                video = self._animated_image_clip(asset.subtitle_image_path, asset.index, clip_duration)
+            # Keep all text in screen space, including the eight interior beats.
+            video = self._animated_image_clip(
+                asset.image_path, asset.index, clip_duration,
+                bookend=bookend, caption=captions.overlay(asset.text, asset.index),
+            )
             mixed_audio = mp.CompositeAudioClip(audio_layers)
             mixed_audio_clips.append(mixed_audio)
             clips.append(video.with_audio(mixed_audio))
@@ -159,8 +156,8 @@ class VideoEngine:
             image = source.convert("RGB")
         if image.size != self.config.video.size:
             image = cover_resize(image, self.config.video.size)
-        # Interior slides already received the grade before subtitles were burned.
-        if bookend:
+        # A separate caption means raw artwork. Legacy pre-burned callers stay untouched.
+        if caption is not None or bookend:
             image = grade_folklore_illustration(image)
         move = self.camera.move_for_scene(scene_index)
         glow = None
