@@ -5,13 +5,14 @@ import logging
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageStat
 
 from core.director import director_enabled
 
 from core.config import ProjectConfig
 from core.models.story import Story
 from core.providers.base import ImageProvider
+from core.providers.cloudflare_hero import motif_from_prompt
 from core.utils.image import verify_image
 
 
@@ -28,14 +29,10 @@ class ImageEngine:
         if not expected_indices or [scene.index for scene in story.scenes] != expected_indices:
             raise RuntimeError("Story scenes must have consecutive indices starting at one")
 
-        self._hero_paths = {self.image_dir / "scene_00.jpg": "opening",
-                            self.image_dir / f"scene_{len(story.scenes) + 1:02}.jpg": "ending"}
-        paths: list[Path] = [
-            self._generate_checked(
-                (story.opening_image_prompt if director_enabled() else "") or f"Opening establishing shot for {story.monster}, {story.scenes[0].image_prompt}",
-                self.image_dir / "scene_00.jpg",
-            )
-        ]
+        opening_prompt = (story.opening_image_prompt if director_enabled() else "") or (
+            f"Opening establishing shot for {story.monster}, {story.scenes[0].image_prompt}"
+        )
+        paths = [self._generate_checked(opening_prompt, self.image_dir / "scene_00.jpg")]
         for scene in story.scenes:
             output = self.image_dir / f"scene_{scene.index:02}.jpg"
             self.logger.info("Generating image %s/%s", scene.index, len(story.scenes))
@@ -54,6 +51,11 @@ class ImageEngine:
         paths.append(final_output)
         if len({self._visual_digest(path) for path in paths}) != len(paths):
             raise RuntimeError("Two scenes received the same illustration; refusing to publish")
+
+        # Keep a complete validated local episode even if the optional provider refuses.
+        hero = getattr(self, "hero_provider", None)
+        if hero is not None:
+            self._try_hero_upgrades(hero, paths, opening_prompt, final_prompt)
 
         # New narrative endings let the payoff picture breathe; legacy cards keep the label.
         if director_enabled() and story.ending_image_prompt:
@@ -105,28 +107,55 @@ class ImageEngine:
         return self._generate_checked(prompt, output)
 
     def _generate_checked(self, prompt: str, output: Path) -> Path:
-        hero = getattr(self, "hero_provider", None)
-        slot = getattr(self, "_hero_paths", {}).get(output)
-        image = hero.try_frame(slot, prompt) if slot and hero is not None else None
-        if image is None:
-            generated = self.provider.generate_image(prompt, output)
-        else:
-            output.parent.mkdir(parents=True, exist_ok=True)
-            with NamedTemporaryFile(dir=output.parent, suffix=".jpg", delete=False) as tmp:
-                candidate = Path(tmp.name)
-            try:
-                image.save(candidate, quality=95, optimize=True)
-                candidate.replace(output)
-            finally:
-                candidate.unlink(missing_ok=True)
-            generated = output
+        generated = self.provider.generate_image(prompt, output)
+        self._validate_frame(generated)
+        return generated
+
+    def _validate_frame(self, generated: Path) -> None:
         if not verify_image(generated, self.config.video.size):
-            raise RuntimeError(f"Missing, unreadable or wrong-size illustration: {output.name}")
+            raise RuntimeError(f"Missing, unreadable or wrong-size illustration: {generated.name}")
         with Image.open(generated) as image:
             preview = image.convert("L").resize((64, 64), Image.Resampling.BOX)
             if preview.getextrema()[1] - preview.getextrema()[0] < 6:
-                raise RuntimeError(f"Blank or nearly uniform illustration: {output.name}")
-        return generated
+                raise RuntimeError(f"Blank or nearly uniform illustration: {generated.name}")
+
+    @staticmethod
+    def _preview(path):
+        with Image.open(path) as image:
+            return image.convert("RGB").resize((32, 32), Image.Resampling.BOX)
+
+    @staticmethod
+    def _same_scene(left, right):
+        # Catch visually identical JPEG re-encodes, not just bit-identical pixels.
+        diff = ImageChops.difference(left, right)
+        return max(ImageStat.Stat(diff).mean) <= 2 and max(hi for _, hi in diff.getextrema()) <= 16
+
+    def _try_hero_upgrades(self, hero, paths, opening_prompt, ending_prompt):
+        try:
+            previews = {path: self._preview(path) for path in paths}
+            for slot, prompt, output in (("opening", opening_prompt, paths[0]),
+                                         ("ending", ending_prompt, paths[-1])):
+                motif = motif_from_prompt(prompt)
+                if motif is None:
+                    continue  # No matching public prop: no transmission, no quota used.
+                image = hero.try_frame(slot, motif)
+                if image is None:
+                    return  # A failed attempt is never repeated, even in a different slot.
+                with NamedTemporaryFile(dir=output.parent, suffix=".jpg", delete=False) as tmp:
+                    candidate = Path(tmp.name)
+                try:
+                    image.save(candidate, quality=95, optimize=True)
+                    self._validate_frame(candidate)
+                    preview = self._preview(candidate)
+                    if any(self._same_scene(preview, existing) for existing in previews.values()):
+                        raise ValueError("duplicate optional illustration")
+                    # All fallible quality checks happen before replacing the known-good local JPEG.
+                    candidate.replace(output)
+                    previews[output] = preview
+                finally:
+                    candidate.unlink(missing_ok=True)
+        except (OSError, ValueError, TypeError, AttributeError, RuntimeError):
+            self.logger.warning("Optional hero rejected; keeping verified local illustrations.")
 
     @staticmethod
     def _visual_digest(path: Path) -> str:

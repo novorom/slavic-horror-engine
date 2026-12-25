@@ -83,4 +83,12 @@ def test_public_repository_preview_job_is_private_only_and_not_a_source_workflow
     prod=read("youtube-upload.yml")
     env=next(s["env"] for s in prod["jobs"]["generate-and-upload"]["steps"] if s.get("name")=="Generate video")
     assert env["FOLKLORE_DIRECTOR_V2"]=="0"
-    assert not any("CF_" in k for k in env)
+    # The paired-lane PR intentionally wires the schedule; the standalone preview still has no token.
+    assert env["FOLKLORE_CF_HERO"] == "${{ vars.FOLKLORE_CF_HERO || '0' }}"
+    assert env["FOLKLORE_CF_TOKEN"] == (
+        "${{ github.event_name == 'schedule' && github.run_attempt == '1' && "
+        "vars.FOLKLORE_CF_HERO == '1' && vars.CF_PAIRED_BUDGET_PROTOCOL == 'utc-lanes-v1' && "
+        "vars.FOLKLORE_CF_ACCOUNT_ID != '' && "
+        "vars.FOLKLORE_CF_CONFIRMED_FREE_ACCOUNT == vars.FOLKLORE_CF_ACCOUNT_ID && "
+        "secrets.FOLKLORE_CF_TOKEN || '' }}"
+    )
