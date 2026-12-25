@@ -61,6 +61,11 @@ class GeminiStoryProvider(StoryProvider):
                             response_mime_type="application/json",
                         ),
                     )
+                    usage = getattr(response, "usage_metadata", None)
+                    self.logger.info("Gemini requested=%s served=%s input_tokens=%s output_tokens=%s thought_tokens=%s",
+                        self.config.gemini.model, getattr(response, "model_version", None),
+                        getattr(usage, "prompt_token_count", None), getattr(usage, "candidates_token_count", None),
+                        getattr(usage, "thoughts_token_count", None))
                     payload = self._json_from_text(response.text or "")
                     return self._coerce_story(payload, monster)
                 except Exception as exc:
@@ -94,6 +99,9 @@ class GeminiStoryProvider(StoryProvider):
             return json.loads(text[start : end + 1])
 
     def _coerce_story(self, payload: dict[str, Any], monster: str) -> Story:
+        for field in ("opening_image_prompt", "ending_image_prompt"):
+            value = payload.get(field)
+            payload[field] = " ".join(value.split())[:600] if isinstance(value, str) else ""
         payload.setdefault("monster", monster)
         payload.setdefault("title", f"La leyenda de {monster}")
         payload["ending_question"] = self._normalize_ending_question(
