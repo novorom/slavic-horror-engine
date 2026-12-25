@@ -12,6 +12,7 @@ from typing import Mapping
 from PIL import Image, UnidentifiedImageError
 import requests
 
+from core.providers.cf_daily_lane import DailyLane
 from core.utils.image import cover_resize, is_usable_illustration
 
 MODEL = "@cf/black-forest-labs/flux-2-klein-4b"
@@ -37,20 +38,23 @@ def approved(env: Mapping[str, str], today: date) -> bool:
 
 
 class CloudflareHero:
-    def __init__(self, account, token, local, size, logger, transport=None):
+    def __init__(self, account, token, local, size, logger, transport=None, lane=None):
         self._url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{MODEL}"
         self._token = token
         self.local, self.size, self.logger = local, size, logger
         self._transport = transport or requests.post
         self._seen = set()
-        self._closed = False
+        self._closed = transport is None and lane is None
+        self._lane = lane
         self._reference = None
 
     @classmethod
     def from_env(cls, env, local, size, logger):
         if not approved(env, datetime.now(timezone.utc).date()):
             return None
-        return cls(env["FOLKLORE_CF_ACCOUNT_ID"], env["FOLKLORE_CF_TOKEN"], local, size, logger)
+        lane=DailyLane(env,"folklore")
+        if not lane.eligible():return None
+        return cls(env["FOLKLORE_CF_ACCOUNT_ID"],env["FOLKLORE_CF_TOKEN"],local,size,logger,lane=lane)
 
     def try_frame(self, slot, prompt):
         # The two fixed slots of this episode instance are the budget. Consume before network.
@@ -58,6 +62,7 @@ class CloudflareHero:
             return None
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 1600:
             return None
+        if self._lane is not None and not self._lane.claim(slot):return None
         self._seen.add(slot)
         fields = {"prompt": (None, prompt + ". Illustrated Slavic folktale, amber and teal oil painting. "
                              "One clear subject in the upper middle; no words or lettering."),
