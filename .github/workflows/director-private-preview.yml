@@ -1,0 +1,43 @@
+name: Private director A-B preview (no publishing)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_private_preview:
+        description: Confirmed private runner/artifact allowance; render one A/B, no social upload.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    # Artifacts on a public repository are NOT private. Use the local script there.
+    if: github.event.repository.private == true && inputs.confirm_private_preview == true && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - name: Render both sides without generation keys
+        run: python scripts/private_director_preview.py --output "$RUNNER_TEMP/director-preview"
+      - name: Save review files to this private repository for one day
+        uses: actions/upload-artifact@v4
+        with:
+          name: private-director-ab-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/director-preview/*/video.mp4
+            ${{ runner.temp }}/director-preview/*/subtitles.srt
+            ${{ runner.temp }}/director-preview/*/metadata.json
+            ${{ runner.temp }}/director-preview/*/youtube.txt
+            ${{ runner.temp }}/director-preview/*/instagram.txt
+            ${{ runner.temp }}/director-preview/*/tiktok.txt
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

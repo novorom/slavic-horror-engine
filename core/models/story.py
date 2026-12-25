@@ -5,6 +5,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from core.director import director_enabled
+
 
 class StoryScene(BaseModel):
     index: int
@@ -36,4 +38,5 @@ class Story(BaseModel):
         return [self.hook, *[scene.text for scene in self.scenes], self.ending_question]
 
     def as_json_dict(self) -> dict[str, Any]:
-        return self.model_dump(mode="json")
+        extra = set() if director_enabled() else {"opening_image_prompt", "ending_image_prompt"}
+        return self.model_dump(mode="json", exclude=extra)

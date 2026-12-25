@@ -13,7 +13,7 @@ from core.engines.publishing_engine import _video_captions
 from core.engines.story_engine import StoryEngine
 from core.models.story import Story
 from core.pipeline import SlavicHorrorPipeline
-from core.prompts.story import STORY_USER_PROMPT
+from core.prompts.story import selected_story_prompts
 
 FIXTURE = Path(__file__).resolve().parents[1] / "scripts/fixtures/leshy-y-el-farol.json"
 
@@ -23,9 +23,10 @@ def story():
     s.ending_image_prompt = "The same muddy boot filled with fresh pine needles"
     return s
 
+@patch.dict(os.environ, {"FOLKLORE_DIRECTOR_V2": "1"})
 class EditorialFlow(unittest.TestCase):
     def test_prompt_contract_uses_separate_spoken_line_and_shots(self):
-        p = STORY_USER_PROMPT.format(monster="Leshy", scene_count=8)
+        p = selected_story_prompts()[1].format(monster="Leshy", scene_count=8)
         shape = json.loads(p.split("Return this exact JSON shape:", 1)[1])
         self.assertIn("opening_image_prompt", shape)
         self.assertIn("ending_image_prompt", shape)

@@ -5,6 +5,8 @@ import logging
 import os
 import random
 
+from core.director import director_enabled
+
 from core.config import ProjectConfig
 from core.models.story import Story
 from core.providers.base import StoryProvider
@@ -19,7 +21,7 @@ class StoryEngine:
     def generate(self, monster: str | None = None) -> Story:
         choices = self.config.story.monsters
         run = os.getenv("GITHUB_RUN_NUMBER", "")
-        if monster is None and os.getenv("GITHUB_EVENT_NAME") == "schedule" and run.isascii() and run.isdigit() and 0 < len(run) <= 12 and int(run) > 0 and choices:
+        if director_enabled() and monster is None and os.getenv("GITHUB_EVENT_NAME") in ("schedule", "workflow_dispatch") and run.isascii() and run.isdigit() and 0 < len(run) <= 12 and int(run) > 0 and choices:
             # Current schedule gets one full reproducible rotation; reruns retain the entity.
             bag = sorted(dict.fromkeys(choices), key=lambda x: hashlib.sha256(("folklore-v1:" + x).encode()).digest())
             monster = bag[(int(run) - 1) % len(bag)]

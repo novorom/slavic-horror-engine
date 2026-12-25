@@ -6,6 +6,8 @@ import re
 import unicodedata
 from pathlib import Path
 
+from core.director import director_enabled
+
 from core.config import ProjectConfig
 from core.models.assets import RenderResult
 from core.models.story import Story
@@ -66,7 +68,7 @@ def _video_captions(story: Story) -> tuple[str, str, str]:
     youtube = youtube_title + "\n\n" + "\n\n".join(
         part for part in (premise, preview, " ".join(tags[:3])) if part
     ) + "\n"
-    if story.opening_image_prompt and story.ending_image_prompt:
+    if director_enabled() and story.opening_image_prompt and story.ending_image_prompt:
         # Put the episode's concrete moment above the fold rather than a repeated series label.
         # Use the actual spoken lines, never an unverified claim or the final spoiler.
         safe_title = _caption_sentence(story.title, 70)

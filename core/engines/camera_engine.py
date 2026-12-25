@@ -3,6 +3,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from core.director import director_enabled
+
 
 @dataclass(frozen=True)
 class CameraMove:
@@ -14,6 +16,18 @@ class CameraMove:
 
 class CameraEngine:
     def move_for_scene(self, index: int) -> CameraMove:
+        if not director_enabled():
+            centers = [
+                ((0.50, 0.50), (0.46, 0.48)),
+                ((0.46, 0.52), (0.56, 0.48)),
+                ((0.54, 0.46), (0.50, 0.56)),
+                ((0.50, 0.56), (0.48, 0.44)),
+            ]
+            start, end = centers[index % len(centers)]
+            if index % 2 == 0:
+                return CameraMove(1.0, 1.085, start, end)
+            return CameraMove(1.085, 1.0, start, end)
+
         # A clue can hold still. Limit digital zoom on upscaled illustrations.
         beats = (
             CameraMove(1.025, 1.025, (0.50, 0.50), (0.50, 0.50)),

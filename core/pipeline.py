@@ -4,6 +4,8 @@ import logging
 import os
 from pathlib import Path
 
+from core.director import director_enabled
+
 from core.config import ProjectConfig
 from core.engines.audio_engine import AudioEngine
 from core.engines.camera_engine import CameraEngine
@@ -65,14 +67,17 @@ class SlavicHorrorPipeline:
         lines = story.narration_lines()
         audio_paths = await self.audio_engine.generate_voiceovers(lines)
 
-        assets, _voice_durations = self._build_scene_assets(story, image_paths, audio_paths)
-
-        video_path = self.video_engine.render(assets, self.config.paths.output / "video.mp4")
-        durations = list(self.video_engine.last_rendered_slide_durations)
-        if len(durations) != len(lines) or not all(d > 0 for d in durations):
-            raise RuntimeError("Rendered timeline does not match the narration lines")
-        # Captions remain visible during the effect tails; measure the edited timeline, not voice alone.
-        subtitle_path = self.subtitle_engine.write_srt(lines, durations)
+        assets, durations = self._build_scene_assets(story, image_paths, audio_paths)
+        if director_enabled():
+            video_path = self.video_engine.render(assets, self.config.paths.output / "video.mp4")
+            durations = list(self.video_engine.last_rendered_slide_durations)
+            if len(durations) != len(lines) or not all(d > 0 for d in durations):
+                raise RuntimeError("Rendered timeline does not match the narration lines")
+            subtitle_path = self.subtitle_engine.write_srt(lines, durations)
+        else:
+            # Preserve the scheduled job's narration-time SRT/metadata until promotion.
+            subtitle_path = self.subtitle_engine.write_srt(lines, durations)
+            video_path = self.video_engine.render(assets, self.config.paths.output / "video.mp4")
         duration = sum(durations)
 
         result = RenderResult(

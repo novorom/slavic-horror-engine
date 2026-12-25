@@ -1,12 +1,18 @@
 import logging
 
 import numpy as np
+import pytest
 from PIL import Image,ImageDraw
 
 from core.config import ProjectConfig
 from core.engines.camera_engine import CameraEngine
 from core.engines.subtitle_engine import SubtitleEngine
 from core.engines.video_engine import VideoEngine
+
+
+@pytest.fixture(autouse=True)
+def enable_director(monkeypatch):
+    monkeypatch.setenv("FOLKLORE_DIRECTOR_V2", "1")
 
 
 def test_interior_text_stays_locked_over_moving_art(tmp_path):

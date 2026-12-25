@@ -6,6 +6,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from core.director import director_enabled
+
 from core.config import ProjectConfig
 from core.utils.image import cover_resize, grade_folklore_illustration
 from core.utils.text import srt_timestamp, wrap_subtitle
@@ -25,7 +27,7 @@ class SubtitleEngine:
             + text.encode("utf-8")
             + self.config.subtitles.model_dump_json().encode("utf-8")
         ).hexdigest()[:16]
-        output = self.subtitle_dir / f"safe_caption_v3_{index:02}_{identity}.jpg"
+        output = self.subtitle_dir / f"safe_caption_v{3 if director_enabled() else 2}_{index:02}_{identity}.jpg"
         if output.exists():
             return output
 
@@ -50,30 +52,31 @@ class SubtitleEngine:
 
         measure = ImageDraw.Draw(image)
         # Keep whole words where possible; use actual font width before placing them.
-        text = " ".join(text.split())
+        text = " ".join(text.split()) if director_enabled() else text.upper()
         lines = wrap_subtitle(text, self.config.subtitles.max_chars_per_line)
         if not lines:
             raise RuntimeError(f"No narration text for slide {index}")
         font_size = max(8, round(self.config.subtitles.font_size * scale))
         # Prefer natural case and a balanced pair of lines at a readable size.
         # If the phrase is too long retain the general multiline fallback.
-        words = text.split()
-        limit = max_width - 2 * padding_x
-        for size in range(font_size, max(8, round(50 * scale)) - 1, -1):
-            face = self._font(size)
-            def w(line):
-                box = measure.textbbox((0, 0), line, font=face, stroke_width=stroke)
-                return box[2] - box[0]
-            if w(text) <= limit:
-                font_size, lines = size, [text]
-                break
-            candidates = [(" ".join(words[:i]), " ".join(words[i:])) for i in range(1, len(words))]
-            fits = [(abs(w(left) - w(right)), left, right) for left, right in candidates
-                    if max(w(left), w(right)) <= limit]
-            if fits:
-                _, left, right = min(fits)
-                font_size, lines = size, [left, right]
-                break
+        if director_enabled():
+            words = text.split()
+            limit = max_width - 2 * padding_x
+            for size in range(font_size, max(8, round(50 * scale)) - 1, -1):
+                face = self._font(size)
+                def w(line):
+                    box = measure.textbbox((0, 0), line, font=face, stroke_width=stroke)
+                    return box[2] - box[0]
+                if w(text) <= limit:
+                    font_size, lines = size, [text]
+                    break
+                candidates = [(" ".join(words[:i]), " ".join(words[i:])) for i in range(1, len(words))]
+                fits = [(abs(w(left) - w(right)), left, right) for left, right in candidates
+                        if max(w(left), w(right)) <= limit]
+                if fits:
+                    _, left, right = min(fits)
+                    font_size, lines = size, [left, right]
+                    break
         while True:
             font = self._font(font_size)
             boxes = [measure.textbbox((0, 0), line, font=font, stroke_width=stroke) for line in lines]

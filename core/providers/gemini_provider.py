@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from core.config import ProjectConfig
 from core.models.story import SocialMetadata, Story, StoryScene
-from core.prompts.story import STORY_SYSTEM_PROMPT, STORY_USER_PROMPT
+from core.prompts.story import selected_story_prompts
 from core.providers.base import StoryProvider
 
 
@@ -37,7 +37,8 @@ class GeminiStoryProvider(StoryProvider):
             self.logger.warning("GEMINI_API_KEY is missing. Using local fallback story.")
             return self._fallback_story(monster)
 
-        prompt = STORY_USER_PROMPT.format(
+        system, template = selected_story_prompts()
+        prompt = template.format(
             monster=monster,
             scene_count=self.config.story.scene_count,
         )
@@ -56,7 +57,7 @@ class GeminiStoryProvider(StoryProvider):
                         model=self.config.gemini.model,
                         contents=prompt,
                         config=self.types.GenerateContentConfig(
-                            system_instruction=STORY_SYSTEM_PROMPT,
+                            system_instruction=system,
                             temperature=self.config.gemini.temperature,
                             response_mime_type="application/json",
                         ),

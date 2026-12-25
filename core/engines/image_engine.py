@@ -7,6 +7,8 @@ from tempfile import NamedTemporaryFile
 
 from PIL import Image, ImageDraw, ImageFont
 
+from core.director import director_enabled
+
 from core.config import ProjectConfig
 from core.models.story import Story
 from core.providers.base import ImageProvider
@@ -30,7 +32,7 @@ class ImageEngine:
                             self.image_dir / f"scene_{len(story.scenes) + 1:02}.jpg": "ending"}
         paths: list[Path] = [
             self._generate_checked(
-                story.opening_image_prompt or f"Opening establishing shot for {story.monster}, {story.scenes[0].image_prompt}",
+                (story.opening_image_prompt if director_enabled() else "") or f"Opening establishing shot for {story.monster}, {story.scenes[0].image_prompt}",
                 self.image_dir / "scene_00.jpg",
             )
         ]
@@ -41,7 +43,7 @@ class ImageEngine:
 
         # Generate final question slide with monster face and name
         final_output = self.image_dir / f"scene_{len(story.scenes) + 1:02}.jpg"
-        final_prompt = story.ending_image_prompt or (
+        final_prompt = (story.ending_image_prompt if director_enabled() else "") or (
             f"Close-up portrait of {story.monster} from slavic folklore, "
             f"terrifying face, eye contact, intense stare, "
             f"photorealistic horror, cinematic lighting, "
@@ -54,7 +56,7 @@ class ImageEngine:
             raise RuntimeError("Two scenes received the same illustration; refusing to publish")
 
         # New narrative endings let the payoff picture breathe; legacy cards keep the label.
-        if story.ending_image_prompt:
+        if director_enabled() and story.ending_image_prompt:
             return paths
 
         # Add monster name text to final slide

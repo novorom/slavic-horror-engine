@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageChops, ImageEnhance
 
+from core.director import director_enabled
+
 from core.config import ProjectConfig
 from core.engines.camera_engine import CameraEngine, CameraMove
 from core.engines.subtitle_engine import SubtitleEngine
@@ -85,11 +87,13 @@ class VideoEngine:
             else:
                 stinger = None
             bookend = "opening" if position == 0 else "ending" if position == len(assets) - 1 else None
-            # Keep all text in screen space, including the eight interior beats.
-            video = self._animated_image_clip(
-                asset.image_path, asset.index, clip_duration,
-                bookend=bookend, caption=captions.overlay(asset.text, asset.index),
-            )
+            if bookend or director_enabled():
+                video = self._animated_image_clip(
+                    asset.image_path, asset.index, clip_duration,
+                    bookend=bookend, caption=captions.overlay(asset.text, asset.index),
+                )
+            else:
+                video = self._animated_image_clip(asset.subtitle_image_path, asset.index, clip_duration)
             mixed_audio = mp.CompositeAudioClip(audio_layers)
             mixed_audio_clips.append(mixed_audio)
             clips.append(video.with_audio(mixed_audio))
