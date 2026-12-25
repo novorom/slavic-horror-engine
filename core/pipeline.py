@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
+
+from core.director import director_enabled
 
 from core.config import ProjectConfig
 from core.engines.audio_engine import AudioEngine
@@ -17,6 +20,7 @@ from core.models.story import Story
 from core.providers.edge_tts_provider import EdgeTTSProvider
 from core.providers.gemini_provider import GeminiStoryProvider
 from core.providers.local_image_provider import LocalImageProvider
+from core.providers.cloudflare_hero import CloudflareHero
 from core.providers.piper_provider import PiperTTSProvider
 from core.providers.gtts_provider import GTTSProvider
 
@@ -49,6 +53,10 @@ class SlavicHorrorPipeline:
         self.config.ensure_directories()
         self.logger.info("Starting Slavic Horror Engine v2")
 
+        # A supplied file/fixture may contain private or third-party creative material.
+        # External processing is permitted here only for this pipeline's original generated story.
+        self.image_engine.hero_provider = (None if story is not None else CloudflareHero.from_env(
+            os.environ, self.image_engine.provider, self.config.video.size, self.logger))
         story = story if story is not None else self.story_engine.generate()
         story_path = self.publishing_engine.write_story(story)
         social_paths = self.publishing_engine.write_social_files(story)
@@ -60,9 +68,16 @@ class SlavicHorrorPipeline:
         audio_paths = await self.audio_engine.generate_voiceovers(lines)
 
         assets, durations = self._build_scene_assets(story, image_paths, audio_paths)
-
-        subtitle_path = self.subtitle_engine.write_srt(lines, durations)
-        video_path = self.video_engine.render(assets, self.config.paths.output / "video.mp4")
+        if director_enabled():
+            video_path = self.video_engine.render(assets, self.config.paths.output / "video.mp4")
+            durations = list(self.video_engine.last_rendered_slide_durations)
+            if len(durations) != len(lines) or not all(d > 0 for d in durations):
+                raise RuntimeError("Rendered timeline does not match the narration lines")
+            subtitle_path = self.subtitle_engine.write_srt(lines, durations)
+        else:
+            # Preserve the scheduled job's narration-time SRT/metadata until promotion.
+            subtitle_path = self.subtitle_engine.write_srt(lines, durations)
+            video_path = self.video_engine.render(assets, self.config.paths.output / "video.mp4")
         duration = sum(durations)
 
         result = RenderResult(

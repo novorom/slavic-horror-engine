@@ -230,6 +230,10 @@ def publish_reel(client: Zernio, mp4: Path, caption: str, run_id: str, account_i
         "publishNow": True,
         "metadata": {"sourceRepository": REPOSITORY, "sourceRunId": run_id},
     }, idempotency_key=key)
+    # Retain only the validated reference, never the API response or upload URL.
+    post_id = (response.get("post") or {}).get("_id")
+    if isinstance(post_id, str) and re.fullmatch(r"[a-fA-F0-9]{24}", post_id):
+        print(f"Zernio creation receipt: source={run_id} post={post_id}; not proof of publication.", flush=True)
     url = confirm_reel(lambda path: client.json_call("GET", path), response, account_id)
     return "https://www.instagram.com" + urlsplit(url).path
 
@@ -244,14 +248,43 @@ def live_invocation(source_id, env):
             and env.get("FOLKLORE_INSTAGRAM_REELS_ENABLED") == "true")
 
 
+def check_existing_reel(post_id, source_id, env):
+    """Read an existing provider post for the specified source; never create a post."""
+    require(isinstance(source_id, str) and re.fullmatch(r"[1-9][0-9]{0,20}", source_id),
+            "An exact source run ID is required")
+    require(isinstance(post_id, str) and re.fullmatch(r"[a-fA-F0-9]{24}", post_id),
+            "An exact provider post ID is required")
+    account_id = env.get("ZERNIO_INSTAGRAM_ACCOUNT_ID", "")
+    require(re.fullmatch(r"[0-9a-f]{24}", account_id), "Invalid target Instagram account ID")
+    client = Zernio(env.get("ZERNIO_API_KEY", ""))
+    def get_existing(path):
+        data = client.json_call("GET", path)
+        post = data.get("post") or {}
+        metadata = post.get("metadata") or {}
+        require(post.get("_id") == post_id and isinstance(metadata, dict)
+                and metadata.get("sourceRepository") == REPOSITORY
+                and str(metadata.get("sourceRunId", "")) == source_id,
+                "Stored post or source could not be verified; do not repost.")
+        return data
+    path = "/posts/" + post_id
+    return confirm_reel(get_existing, get_existing(path), account_id)
+
+
 def main(argv=None) -> int:
     arg = argparse.ArgumentParser(description=__doc__)
     arg.add_argument("--source-run-id")
     arg.add_argument("--run-json", type=Path)
     arg.add_argument("--artifact", type=Path)
     arg.add_argument("--live", action="store_true")
+    arg.add_argument("--check-post-id", help="Read an existing Zernio receipt; never upload or publish")
     args = arg.parse_args(argv)
     try:
+        if args.check_post_id is not None:
+            require(not (args.live or args.artifact or args.run_json),
+                    "Receipt checks cannot be combined with publishing or artifact arguments")
+            url = check_existing_reel(args.check_post_id, args.source_run_id, os.environ)
+            print(f"Confirmed existing Reel: {url}")
+            return 0
         require(args.source_run_id and args.run_json, "Source run ID and metadata are required")
         if args.live:
             require(live_invocation(args.source_run_id, os.environ),

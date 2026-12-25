@@ -6,6 +6,8 @@ import re
 import unicodedata
 from pathlib import Path
 
+from core.director import director_enabled
+
 from core.config import ProjectConfig
 from core.models.assets import RenderResult
 from core.models.story import Story
@@ -66,6 +68,22 @@ def _video_captions(story: Story) -> tuple[str, str, str]:
     youtube = youtube_title + "\n\n" + "\n\n".join(
         part for part in (premise, preview, " ".join(tags[:3])) if part
     ) + "\n"
+    if director_enabled() and story.opening_image_prompt and story.ending_image_prompt:
+        # Put the episode's concrete moment above the fold rather than a repeated series label.
+        # Use the actual spoken lines, never an unverified claim or the final spoiler.
+        safe_title = _caption_sentence(story.title, 70)
+        origin = f"Un relato original de folclore eslavo: {monster}." if monster else "Un relato original de folclore eslavo."
+        def unique_lines(*parts: str) -> str:
+            seen = set()
+            output = []
+            for part in parts:
+                key = part.casefold().rstrip(".!?… ")
+                if key and key not in seen:
+                    seen.add(key)
+                    output.append(part)
+            return "\n\n".join(output) + "\n"
+        youtube = youtube_title + "\n\n" + unique_lines(hook, opening, origin, " ".join(tags[:3]))
+        return youtube, unique_lines(opening or hook, safe_title, tag_line), unique_lines(hook or opening, safe_title, tag_line)
     return youtube, format_caption(opening or hook), format_caption(hook or opening)
 
 

@@ -44,6 +44,8 @@ jobs:
       - name: Generate video
         id: generate_video
         env:
+          # Private A/B can be reviewed without changing the existing publishing modes.
+          FOLKLORE_DIRECTOR_V2: "0"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           python main.py

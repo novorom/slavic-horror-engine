@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageChops, ImageEnhance
 
+from core.director import director_enabled
+
 from core.config import ProjectConfig
 from core.engines.camera_engine import CameraEngine, CameraMove
 from core.engines.subtitle_engine import SubtitleEngine
@@ -19,6 +21,7 @@ class VideoEngine:
         self.config = config
         self.camera = camera
         self.logger = logger
+        self.last_rendered_slide_durations: tuple[float, ...] = ()
 
     def audio_duration(self, audio_path: Path) -> float:
         import moviepy as mp
@@ -32,6 +35,7 @@ class VideoEngine:
     def render(self, assets: list[SceneAssets], output_path: Path) -> Path:
         import moviepy as mp
 
+        self.last_rendered_slide_durations = ()
         output_path.parent.mkdir(parents=True, exist_ok=True)
         clips = []
         audio_clips = []
@@ -83,8 +87,7 @@ class VideoEngine:
             else:
                 stinger = None
             bookend = "opening" if position == 0 else "ending" if position == len(assets) - 1 else None
-            if bookend:
-                # Move the artwork under, rather than with, the original subtitle.
+            if bookend or director_enabled():
                 video = self._animated_image_clip(
                     asset.image_path, asset.index, clip_duration,
                     bookend=bookend, caption=captions.overlay(asset.text, asset.index),
@@ -111,6 +114,7 @@ class VideoEngine:
             )
             self._verify_render(video_temp, clips)
             video_temp.replace(output_path)
+            self.last_rendered_slide_durations = tuple(float(clip.duration) for clip in clips)
         finally:
             video_temp.unlink(missing_ok=True)
             final.close()
@@ -156,8 +160,8 @@ class VideoEngine:
             image = source.convert("RGB")
         if image.size != self.config.video.size:
             image = cover_resize(image, self.config.video.size)
-        # Interior slides already received the grade before subtitles were burned.
-        if bookend:
+        # A separate caption means raw artwork. Legacy pre-burned callers stay untouched.
+        if caption is not None or bookend:
             image = grade_folklore_illustration(image)
         move = self.camera.move_for_scene(scene_index)
         glow = None
