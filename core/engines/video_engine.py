@@ -19,6 +19,7 @@ class VideoEngine:
         self.config = config
         self.camera = camera
         self.logger = logger
+        self.last_rendered_slide_durations: tuple[float, ...] = ()
 
     def audio_duration(self, audio_path: Path) -> float:
         import moviepy as mp
@@ -32,6 +33,7 @@ class VideoEngine:
     def render(self, assets: list[SceneAssets], output_path: Path) -> Path:
         import moviepy as mp
 
+        self.last_rendered_slide_durations = ()
         output_path.parent.mkdir(parents=True, exist_ok=True)
         clips = []
         audio_clips = []
@@ -111,6 +113,7 @@ class VideoEngine:
             )
             self._verify_render(video_temp, clips)
             video_temp.replace(output_path)
+            self.last_rendered_slide_durations = tuple(float(clip.duration) for clip in clips)
         finally:
             video_temp.unlink(missing_ok=True)
             final.close()
