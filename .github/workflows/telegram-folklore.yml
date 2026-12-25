@@ -1,0 +1,82 @@
+name: Folklore Telegram (dedicated group)
+on:
+  workflow_run:
+    workflows: ["Daily Horror Reel Upload"]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Dry run only: successful scheduled render run ID"
+        type: string
+        required: true
+permissions: {}
+concurrency:
+  group: telegram-folklore-dedicated-v1
+  cancel-in-progress: false
+jobs:
+  dry-run:
+    if: github.repository == 'novorom/slavic-horror-engine' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 scripts/telegram_folklore.py source "$SOURCE_RUN" unused
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run_id }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: slavic-horror-reel
+          path: validated-episode
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run_id }}
+      - run: python3 scripts/telegram_folklore.py dry-run "$SOURCE_RUN" validated-episode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run_id }}
+  deliver:
+    if: >-
+      ${{ github.repository == 'novorom/slavic-horror-engine' &&
+          github.event_name == 'workflow_run' && github.ref == 'refs/heads/master' &&
+          github.run_attempt == 1 && vars.FOLKLORE_TELEGRAM_ENABLED == 'true' &&
+          vars.FOLKLORE_TELEGRAM_LEGACY_ISOLATED == 'true' &&
+          vars.FOLKLORE_TELEGRAM_ACTIVATE_AFTER != '' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'schedule' &&
+          github.event.workflow_run.run_attempt == 1 &&
+          github.event.workflow_run.head_repository.full_name == github.repository }}
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 scripts/telegram_folklore.py source "$SOURCE_RUN" unused
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: slavic-horror-reel
+          path: validated-episode
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+      - run: python3 scripts/telegram_folklore.py publish "$SOURCE_RUN" validated-episode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+          FOLKLORE_TELEGRAM_BOT_TOKEN: ${{ secrets.FOLKLORE_TELEGRAM_BOT_TOKEN }}
+          FOLKLORE_TELEGRAM_LEGACY_ISOLATED: ${{ vars.FOLKLORE_TELEGRAM_LEGACY_ISOLATED }}
+          FOLKLORE_TELEGRAM_ENABLED: ${{ vars.FOLKLORE_TELEGRAM_ENABLED }}
+          FOLKLORE_TELEGRAM_ACTIVATE_AFTER: ${{ vars.FOLKLORE_TELEGRAM_ACTIVATE_AFTER }}
