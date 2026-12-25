@@ -24,6 +24,9 @@ class Story(BaseModel):
     title: str
     monster: str
     hook: str
+    # Optional: archived fixtures and the local fallback keep their original art routes.
+    opening_image_prompt: str = ""
+    ending_image_prompt: str = ""
     scenes: list[StoryScene]
     ending_question: str
     social: SocialMetadata
