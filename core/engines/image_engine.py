@@ -27,7 +27,7 @@ class ImageEngine:
 
         paths: list[Path] = [
             self._generate_checked(
-                f"Opening establishing shot for {story.monster}, {story.scenes[0].image_prompt}",
+                story.opening_image_prompt or f"Opening establishing shot for {story.monster}, {story.scenes[0].image_prompt}",
                 self.image_dir / "scene_00.jpg",
             )
         ]
@@ -38,7 +38,7 @@ class ImageEngine:
 
         # Generate final question slide with monster face and name
         final_output = self.image_dir / f"scene_{len(story.scenes) + 1:02}.jpg"
-        final_prompt = (
+        final_prompt = story.ending_image_prompt or (
             f"Close-up portrait of {story.monster} from slavic folklore, "
             f"terrifying face, eye contact, intense stare, "
             f"photorealistic horror, cinematic lighting, "
@@ -49,6 +49,10 @@ class ImageEngine:
         paths.append(final_output)
         if len({self._visual_digest(path) for path in paths}) != len(paths):
             raise RuntimeError("Two scenes received the same illustration; refusing to publish")
+
+        # New narrative endings let the payoff picture breathe; legacy cards keep the label.
+        if story.ending_image_prompt:
+            return paths
 
         # Add monster name text to final slide
         try:
