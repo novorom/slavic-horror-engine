@@ -45,6 +45,16 @@ jobs:
         id: generate_video
         env:
           # Private A/B can be reviewed without changing the existing publishing modes.
+          # Use this repository's owner-configured read token only; no cross-repository secret access.
+          # Free plan + paired UTC lanes must be confirmed before opt-in; no live billing detection.
+          FOLKLORE_CF_HERO: ${{ vars.FOLKLORE_CF_HERO || '0' }}
+          FOLKLORE_CF_ACCOUNT_ID: ${{ vars.FOLKLORE_CF_ACCOUNT_ID }}
+          FOLKLORE_CF_CONFIRMED_FREE_ACCOUNT: ${{ vars.FOLKLORE_CF_CONFIRMED_FREE_ACCOUNT }}
+          FOLKLORE_CF_FREE_CHECKED_UTC: ${{ vars.FOLKLORE_CF_FREE_CHECKED_UTC }}
+          CF_PAIRED_BUDGET_PROTOCOL: ${{ vars.CF_PAIRED_BUDGET_PROTOCOL }}
+          CF_BUDGET_ANCHOR_UTC: ${{ vars.CF_BUDGET_ANCHOR_UTC }}
+          FOLKLORE_CF_RUN_ON_ANCHOR: ${{ vars.FOLKLORE_CF_RUN_ON_ANCHOR }}
+          FOLKLORE_CF_TOKEN: ${{ github.event_name == 'schedule' && github.run_attempt == '1' && vars.FOLKLORE_CF_HERO == '1' && vars.CF_PAIRED_BUDGET_PROTOCOL == 'utc-lanes-v1' && vars.FOLKLORE_CF_ACCOUNT_ID != '' && vars.FOLKLORE_CF_CONFIRMED_FREE_ACCOUNT == vars.FOLKLORE_CF_ACCOUNT_ID && secrets.FOLKLORE_CF_TOKEN || '' }}
           FOLKLORE_DIRECTOR_V2: "0"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
