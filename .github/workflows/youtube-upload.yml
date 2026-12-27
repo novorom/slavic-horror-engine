@@ -3,8 +3,10 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_extra_s
 
 on:
   schedule:
-    # Daily at 18:00 UTC, matching Classic.
-    - cron: '0 18 * * *'
+    # Disjoint calendar partition: still exactly one release daily at 18:00 UTC.
+    - cron: '0 18 * 1-11 *'
+    - cron: '0 18 1-26,28-31 12 *'
+    - cron: '0 18 27 12 *'
   workflow_dispatch:
     inputs:
       publish_extra_social:
@@ -20,23 +22,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  editorial-cutover-hold:
-    permissions: {}
-    runs-on: ubuntu-latest
-    timeout-minutes: 1
-    steps:
-      - name: Hold legacy delivery during approved-master cutover
-        shell: bash
-        run: |
-          echo 'HELD: legacy publication disabled; no media or provider calls.' >> "$GITHUB_STEP_SUMMARY"
-          exit 78
-
   generate-and-upload:
-    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     
     steps:
+      - name: Hold only the 2026-12-27 legacy edition
+        if: github.event_name == 'schedule' && github.event.schedule == '0 18 27 12 *'
+        shell: bash
+        run: |
+          # The cron label identifies the planned Dec 27 edition even after a midnight delay.
+          # Only one annual occurrence is held; future December 27 editions are admitted.
+          utc="$(date -u +%Y%m%d%H%M)"
+          [[ "$utc" =~ ^[0-9]{12}$ ]]
+          if (( utc >= 202612271800 && utc < 202712271800 )); then
+            echo 'HELD: the 2026-12-27 legacy edition was not generated, archived, or sent.' >> "$GITHUB_STEP_SUMMARY"
+            exit 78
+          fi
+
       - name: Checkout code
         uses: actions/checkout@v4
       
