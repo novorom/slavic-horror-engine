@@ -3,10 +3,8 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_extra_s
 
 on:
   schedule:
-    # Disjoint calendar partition: still exactly one release daily at 18:00 UTC.
-    - cron: '0 18 * 1-11 *'
-    - cron: '0 18 1-26,28-31 12 *'
-    - cron: '0 18 27 12 *'
+    # Daily at 18:00 UTC, matching Classic.
+    - cron: '0 18 * * *'
   workflow_dispatch:
     inputs:
       publish_extra_social:
@@ -14,83 +12,22 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: folklore-youtube
   cancel-in-progress: false
 
+# Persistent containment. A separate approved private route must actually deliver.
+# This old workflow cannot transfer media; HELD is not a publication.
 jobs:
-  generate-and-upload:
+  held:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    
+    permissions: {}
+    timeout-minutes: 1
     steps:
-      - name: Hold only the 2026-12-27 legacy edition
-        if: github.event_name == 'schedule' && github.event.schedule == '0 18 27 12 *'
+      - name: HELD - AWAIT_PRIVATE_DECISION
         shell: bash
         run: |
-          # The cron label identifies the planned Dec 27 edition even after a midnight delay.
-          # Only one annual occurrence is held; future December 27 editions are admitted.
-          utc="$(date -u +%Y%m%d%H%M)"
-          [[ "$utc" =~ ^[0-9]{12}$ ]]
-          if (( utc >= 202612271800 && utc < 202712271800 )); then
-            echo 'HELD: the 2026-12-27 legacy edition was not generated, archived, or sent.' >> "$GITHUB_STEP_SUMMARY"
-            exit 78
-          fi
-
-      - name: Checkout code
-        uses: actions/checkout@v4
-      
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-      
-      - name: Test video generation
-        run: python -m pytest -q
-      
-      - name: Generate video
-        id: generate_video
-        env:
-          # Private A/B can be reviewed without changing the existing publishing modes.
-          FOLKLORE_DIRECTOR_V2: "0"
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: |
-          python main.py
-      
-      - name: Upload to YouTube
-        env:
-          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
-          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-        run: |
-          # Read metadata from generated files
-          TITLE=$(cat output/youtube.txt | head -1)
-          DESCRIPTION=$(cat output/youtube.txt | tail -n +2)
-          
-          # Upload video
-          python youtube_uploader.py \
-            output/video.mp4 \
-            "$TITLE" \
-            "$DESCRIPTION"
-
-      - name: Archive video and captions for social autoposter
-        if: ${{ !cancelled() && steps.generate_video.outcome == 'success' }}
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: slavic-horror-reel
-          path: |
-            output/video.mp4
-            output/instagram.txt
-            output/tiktok.txt
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
+          printf "%s\n" "HELD/AWAIT_PRIVATE_DECISION" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 78
