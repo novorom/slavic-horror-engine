@@ -17,7 +17,7 @@ concurrency:
   group: folklore-tiktok-buffer
   cancel-in-progress: false
 jobs:
-  buffer-tiktok:
+  editorial-cutover-hold:
     if: >-
       ${{ github.repository == 'novorom/slavic-horror-engine' &&
           (github.event_name == 'workflow_dispatch' ||
@@ -27,6 +27,18 @@ jobs:
               github.event.workflow_run.display_title == 'Folklore extra episode (YouTube, TikTok, Instagram)')) &&
             github.event.workflow_run.run_attempt == 1 &&
             github.event.workflow_run.head_repository.full_name == github.repository)) }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Hold legacy delivery during approved-master cutover
+        shell: bash
+        run: |
+          echo 'HELD: legacy publication disabled; no media or provider calls.' >> "$GITHUB_STEP_SUMMARY"
+          exit 78
+
+  buffer-tiktok:
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

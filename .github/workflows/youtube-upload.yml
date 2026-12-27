@@ -20,7 +20,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  editorial-cutover-hold:
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Hold legacy delivery during approved-master cutover
+        shell: bash
+        run: |
+          echo 'HELD: legacy publication disabled; no media or provider calls.' >> "$GITHUB_STEP_SUMMARY"
+          exit 78
+
   generate-and-upload:
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     
