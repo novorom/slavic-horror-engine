@@ -1,5 +1,5 @@
 name: Daily Horror Reel Upload
-run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_extra_social && 'Folklore extra episode (YouTube, TikTok, Instagram)' || 'Daily Horror Reel Upload' }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_extra_social && 'Folklore extra episode (YouTube, TikTok, Instagram)' || github.event_name == 'workflow_dispatch' && inputs.publish_tiktok && 'Folklore manual test - TikTok approved' || 'Daily Horror Reel Upload' }}
 
 on:
   schedule:
@@ -7,6 +7,10 @@ on:
     - cron: '0 18 * * *'
   workflow_dispatch:
     inputs:
+      publish_tiktok:
+        description: Request TikTok only (held pending private decision, no publication)
+        type: boolean
+        default: false
       publish_extra_social:
         description: Publish this new episode to TikTok and Instagram as well as YouTube
         type: boolean
