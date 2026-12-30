@@ -1,0 +1,14 @@
+{
+  "project":"folklore","private_only":true,
+  "source":{"kind":"documented_folktale","title":"Vasilissa the Fair","credit":"Cuento tradicional ruso recogido por W. R. S. Ralston, Russian Fairy Tales (1873)","source_url":"https://www.gutenberg.org/cache/epub/22373/pg22373-images.html","rights_note":"Public-domain historical folktale collection. Original Spanish retelling, not a reported real event or universal Slavic belief. Verify generated media rights before distribution."},
+  "facts":[
+    {"id":"F1","fact":"Vasilisa receives a doll from her dying mother and keeps it with her.","location":"Vasilissa the Fair, p. 158"},
+    {"id":"F2","fact":"Her stepsisters extinguish a candle and send her to Baba Yaga's forest dwelling to fetch light.","location":"p. 161"},
+    {"id":"F3","fact":"A white rider precedes dawn, a red rider sunrise, and a black rider night at the gate.","location":"pp. 161–162"},
+    {"id":"F4","fact":"Baba Yaga rides in a mortar, propels it with pestle and erases traces with a broom; she sets difficult tasks.","location":"pp. 162–164"},
+    {"id":"F5","fact":"Vasilisa feeds her doll and it helps complete the tasks, including sorting wheat.","location":"pp. 163–164"},
+    {"id":"F6","fact":"Baba Yaga identifies the riders as day, sun and night.","location":"p. 165"},
+    {"id":"F7","fact":"When Vasilisa credits her mother's blessing, Baba Yaga expels her and gives her a glowing skull on a stick to take home.","location":"pp. 165–166"}
+  ],
+  "payoff_fact_id":"F7","editorial_note":"Focus one complete episode on the search for light and return from the hut. Do not mix with Vasilisa the Wise; do not make sensational or graphic depictions. Use symbolic light and forest, not blood. For wider Slavic folklore rotate separately sourced regional variants."
+}
