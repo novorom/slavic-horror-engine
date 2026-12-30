@@ -1,0 +1,29 @@
+{
+  "title": "La llave que sonaba",
+  "monster": "Domovoy",
+  "hook": "La campana sonaba bajo la mesa; arriba seguía inmóvil.",
+  "opening_image_prompt": "Side close-up: a stationary brass handbell on a pine workbench; ripples in a clay cup directly underneath. One bell only. Night.",
+  "ending_image_prompt": "The same brass bell is finally swinging on the pine bench; a red clay key and blue cloth sit beside it. Dawning window light.",
+  "scenes": [
+    {"index": 1, "text": "En el taller, Mara cubrió la campanilla con un paño.", "image_prompt": "Medium shot of a brass handbell beneath a blue cloth on a joiner's table."},
+    {"index": 2, "text": "El paño seguía quieto. Las tazas temblaban debajo.", "image_prompt": "Low angle close-up of two clay cups vibrating under a worktable, the blue cloth still above."},
+    {"index": 3, "text": "Entre las tablas encontró un guante lleno de serrín.", "image_prompt": "An old leather glove packed with sawdust rests between two wooden floorboards."},
+    {"index": 4, "text": "Al darle la vuelta, apareció una llave de barro.", "image_prompt": "Mara's hand turns the leather glove inside out; a small red clay key slides onto the bench."},
+    {"index": 5, "text": "El Domovói señaló una cerradura en el suelo.", "image_prompt": "Small household spirit in plain wool points to a tiny keyhole cut in a floorboard."},
+    {"index": 6, "text": "Mara guardó la llave. La campana volvió a sonar.", "image_prompt": "Red clay key visible in Mara's apron pocket, silent brass handbell under its blue cloth."},
+    {"index": 7, "text": "Entonces abrió la trampilla y dejó salir el viento.", "image_prompt": "Mara lifts a square trapdoor, a few loose wood shavings rise in a column."},
+    {"index": 8, "text": "Solo entonces se movió el badajo de arriba.", "image_prompt": "Close view of the pendulum beneath the small brass handbell finally swinging above the table."}
+  ],
+  "ending_question": "¿Habrías girado aquella llave sin mirar debajo?",
+  "social": {
+    "youtube_title": "La llave que sonaba",
+    "youtube_description": "Relato ficticio de una campanilla y una decisión.",
+    "instagram_caption": "Una campana que nadie ha tocado.",
+    "tiktok_caption": "Una campana inmóvil.",
+    "hashtags": [
+      "#Domovoy",
+      "#FolcloreEslavo"
+    ]
+  },
+  "created_at": "2026-12-25T00:00:00Z"
+}

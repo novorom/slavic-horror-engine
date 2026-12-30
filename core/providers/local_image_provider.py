@@ -5,6 +5,7 @@ import logging
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from time import monotonic
 
 from PIL import Image
 
@@ -16,7 +17,7 @@ MODEL_ID = "stabilityai/sd-turbo"
 MODEL_REVISION = "b261bac6fd2cf515557d5d0707481eafa0485ec2"
 SCREEN_ID = "Falconsai/nsfw_image_detection"
 SCREEN_REVISION = "96cb0d0342c7afb80cab76ecc58b265fa44da256"
-NUM_STEPS = 4
+NUM_STEPS = 2
 # Near-vertical at a similar pixel count to the model's native 512×512.
 WIDTH, HEIGHT = 384, 640
 STYLE = (
@@ -53,7 +54,8 @@ class LocalImageProvider(ImageProvider):
             source,
             variant="fp16",
             use_safetensors=True,
-            torch_dtype=torch.bfloat16,
+            # Use native FP32 on generic hosted CPUs. BF16 can fall back to slow kernels.
+            torch_dtype=torch.float32,
             requires_safety_checker=False,
             **opts,
         )
@@ -90,6 +92,8 @@ class LocalImageProvider(ImageProvider):
 
         for attempt in range(2):
             seed = int.from_bytes(hashlib.sha256(f"{attempt}:{prompt}".encode()).digest()[:4], "big")
+            self.logger.info("Rendering illustration %s (attempt %s/2)", output_path.name, attempt + 1)
+            started = monotonic()
             result = self._pipe(
                 f"{prompt}, {STYLE}",
                 width=WIDTH,
@@ -98,6 +102,7 @@ class LocalImageProvider(ImageProvider):
                 guidance_scale=0.0,
                 generator=torch.Generator(device="cpu").manual_seed(seed),
             )
+            self.logger.info("Illustration inference finished in %.1f seconds", monotonic() - started)
             if result.nsfw_content_detected and any(result.nsfw_content_detected):
                 continue
             image: Image.Image = cover_resize(result.images[0], self.config.video.size)

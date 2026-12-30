@@ -3,8 +3,11 @@ from __future__ import annotations
 import hashlib
 import logging
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from PIL import Image, ImageDraw, ImageFont
+
+from core.director import director_enabled
 
 from core.config import ProjectConfig
 from core.models.story import Story
@@ -25,9 +28,11 @@ class ImageEngine:
         if not expected_indices or [scene.index for scene in story.scenes] != expected_indices:
             raise RuntimeError("Story scenes must have consecutive indices starting at one")
 
+        self._hero_paths = {self.image_dir / "scene_00.jpg": "opening",
+                            self.image_dir / f"scene_{len(story.scenes) + 1:02}.jpg": "ending"}
         paths: list[Path] = [
             self._generate_checked(
-                f"Opening establishing shot for {story.monster}, {story.scenes[0].image_prompt}",
+                (story.opening_image_prompt if director_enabled() else "") or f"Opening establishing shot for {story.monster}, {story.scenes[0].image_prompt}",
                 self.image_dir / "scene_00.jpg",
             )
         ]
@@ -38,7 +43,7 @@ class ImageEngine:
 
         # Generate final question slide with monster face and name
         final_output = self.image_dir / f"scene_{len(story.scenes) + 1:02}.jpg"
-        final_prompt = (
+        final_prompt = (story.ending_image_prompt if director_enabled() else "") or (
             f"Close-up portrait of {story.monster} from slavic folklore, "
             f"terrifying face, eye contact, intense stare, "
             f"photorealistic horror, cinematic lighting, "
@@ -49,6 +54,10 @@ class ImageEngine:
         paths.append(final_output)
         if len({self._visual_digest(path) for path in paths}) != len(paths):
             raise RuntimeError("Two scenes received the same illustration; refusing to publish")
+
+        # New narrative endings let the payoff picture breathe; legacy cards keep the label.
+        if director_enabled() and story.ending_image_prompt:
+            return paths
 
         # Add monster name text to final slide
         try:
@@ -96,7 +105,21 @@ class ImageEngine:
         return self._generate_checked(prompt, output)
 
     def _generate_checked(self, prompt: str, output: Path) -> Path:
-        generated = self.provider.generate_image(prompt, output)
+        hero = getattr(self, "hero_provider", None)
+        slot = getattr(self, "_hero_paths", {}).get(output)
+        image = hero.try_frame(slot, prompt) if slot and hero is not None else None
+        if image is None:
+            generated = self.provider.generate_image(prompt, output)
+        else:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            with NamedTemporaryFile(dir=output.parent, suffix=".jpg", delete=False) as tmp:
+                candidate = Path(tmp.name)
+            try:
+                image.save(candidate, quality=95, optimize=True)
+                candidate.replace(output)
+            finally:
+                candidate.unlink(missing_ok=True)
+            generated = output
         if not verify_image(generated, self.config.video.size):
             raise RuntimeError(f"Missing, unreadable or wrong-size illustration: {output.name}")
         with Image.open(generated) as image:

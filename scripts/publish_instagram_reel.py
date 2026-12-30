@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import re
+import time
 import subprocess
 import sys
 from urllib.error import HTTPError, URLError
@@ -18,6 +19,8 @@ from uuid import NAMESPACE_URL, uuid5
 
 REPOSITORY = "novorom/slavic-horror-engine"
 SOURCE_NAME = "Daily Horror Reel Upload"
+EXTRA_TITLE = "Folklore extra episode (YouTube, TikTok, Instagram)"
+RECOVERY_SOURCE = "47952338264"
 SOURCE_PATH = ".github/workflows/youtube-upload.yml"
 API_BASE = "https://zernio.com/api/v1"
 MAX_BYTES = 300_000_000
@@ -37,11 +40,17 @@ def validate_run(run: dict, expected_id: str, *, live: bool) -> None:
     require(re.fullmatch(r"[1-9][0-9]{0,20}", expected_id), "Invalid source run ID")
     for condition, explanation in (
         (str(run.get("id")) == expected_id, "Run ID mismatch"),
-        (run.get("name") == SOURCE_NAME and run.get("path") == SOURCE_PATH, "Unexpected source workflow"),
+        (run.get("path") == SOURCE_PATH and
+         (run.get("name") == SOURCE_NAME or (
+             run.get("name") == EXTRA_TITLE and run.get("event") == "workflow_dispatch"
+             and run.get("display_title") == EXTRA_TITLE
+         )), "Unexpected source workflow"),
         (run.get("repository", {}).get("full_name") == REPOSITORY, "Unexpected run repository"),
         (run.get("head_repository", {}).get("full_name") == REPOSITORY, "Unexpected head repository"),
         (run.get("head_branch") == "master", "Source is not master"),
-        (run.get("event") == "schedule", "Source is not a scheduled release"),
+        (run.get("event") == "schedule" or (
+            run.get("event") == "workflow_dispatch" and run.get("display_title") == EXTRA_TITLE
+        ), "Source is not scheduled or explicitly opted in"),
         (run.get("status") == "completed" and run.get("conclusion") == "success", "Source did not succeed"),
         (re.fullmatch(r"[0-9a-f]{40}", run.get("head_sha", "")), "Invalid source SHA"),
     ):
@@ -145,12 +154,10 @@ def canonical_handle(handle: str) -> str:
     return handle.removeprefix("@").casefold()
 
 
-def publish_reel(client: Zernio, mp4: Path, caption: str, run_id: str, account_id: str, handle: str) -> str:
-    validate_caption(caption)
+def verify_account(client: Zernio, account_id: str, handle: str) -> None:
     expected_handle = canonical_handle(handle)
     require(re.fullmatch(r"[0-9a-f]{24}", account_id), "Set the exact Zernio Instagram account ID")
     require(re.fullmatch(r"[a-z0-9._]{1,30}", expected_handle), "Set the exact expected Instagram @handle")
-    require(re.fullmatch(r"[1-9][0-9]{0,20}", run_id), "Invalid source run ID")
     query = urlencode({"search": account_id, "platform": "instagram", "status": "connected", "excludeHidden": "true"})
     accounts = client.json_call("GET", "/accounts?" + query)["accounts"]
     require(len(accounts) == 1, "Exactly one matching connected account is required")
@@ -159,6 +166,51 @@ def publish_reel(client: Zernio, mp4: Path, caption: str, run_id: str, account_i
             and account.get("isActive") is True and account.get("enabled") is not False
             and canonical_handle(account.get("username") or "") == expected_handle,
             "Connected account does not match the authorized Instagram ID and @handle")
+
+
+
+REEL_URL = re.compile(r"https://(?:www\.)?instagram\.com/(?:reel|p)/[A-Za-z0-9_-]+/?\Z")
+
+
+def confirm_reel(read_post, response, account_id):
+    """Check only the post already created; never repeat upload or creation."""
+    post = response.get("post") or {}
+    post_id = post.get("_id", "")
+    for delay in (0, 10, 15, 20, 25, 30):
+        if delay:
+            require(isinstance(post_id, str) and re.fullmatch(r"[a-fA-F0-9]{24}", post_id),
+                    "Zernio did not return a valid post ID; do not retry.")
+            time.sleep(delay)
+            post = read_post("/posts/" + post_id).get("post") or {}
+            require(post.get("_id") == post_id, "Zernio confirmation post ID did not match; do not retry.")
+        platforms = post.get("platforms")
+        if platforms is not None:
+            require(isinstance(platforms, list) and len(platforms) == 1
+                    and isinstance(platforms[0], dict),
+                    "Unexpected platform confirmation; do not retry.")
+            target = platforms[0]
+            account = target.get("accountId")
+            if isinstance(account, dict):
+                account = account.get("_id")
+            require(target.get("platform") == "instagram" and account == account_id,
+                    "Confirmation did not match the requested account; do not retry.")
+            status = target.get("status")
+            require(status not in ("failed", "cancelled") and post.get("status") not in
+                    ("failed", "cancelled", "partial"), "Zernio reports publication failed; do not retry.")
+            url = target.get("platformPostUrl")
+            if status == "published" and isinstance(url, str) and REEL_URL.fullmatch(url):
+                return url
+        else:
+            require(post.get("status") not in ("failed", "cancelled", "partial"),
+                    "Zernio reports publication failed; do not retry.")
+    raise PilotError("Instagram publication still unconfirmed; check the same post in Zernio. Do not repost.")
+
+
+def publish_reel(client: Zernio, mp4: Path, caption: str, run_id: str, account_id: str,
+                 handle: str) -> str:
+    validate_caption(caption)
+    require(re.fullmatch(r"[1-9][0-9]{0,20}", run_id), "Invalid source run ID")
+    verify_account(client, account_id, handle)
     presign = client.json_call("POST", "/media/presign", {
         "filename": f"folklore-{run_id}.mp4", "contentType": "video/mp4", "size": mp4.stat().st_size,
     })
@@ -178,33 +230,64 @@ def publish_reel(client: Zernio, mp4: Path, caption: str, run_id: str, account_i
         "publishNow": True,
         "metadata": {"sourceRepository": REPOSITORY, "sourceRunId": run_id},
     }, idempotency_key=key)
-    post = response["post"]
-    platforms = post["platforms"]
-    require(post.get("status") == "published" and len(platforms) == 1, "Reel publication is not confirmed")
-    target = platforms[0]
-    result_account = target.get("accountId")
-    if isinstance(result_account, dict):
-        result_account = result_account.get("_id")
-    url = target.get("platformPostUrl") or ""
-    require(target.get("platform") == "instagram" and result_account == account_id
-            and target.get("status") == "published"
-            and verified_https(url, hostname_ok=lambda h: h in ("www.instagram.com", "instagram.com"))
-            and re.fullmatch(r"/(?:reel|p)/[A-Za-z0-9_-]+/?", urlsplit(url).path),
-            "Expected a confirmed Instagram Reel URL for the exact account; do not retry")
+    # Retain only the validated reference, never the API response or upload URL.
+    post_id = (response.get("post") or {}).get("_id")
+    if isinstance(post_id, str) and re.fullmatch(r"[a-fA-F0-9]{24}", post_id):
+        print(f"Zernio creation receipt: source={run_id} post={post_id}; not proof of publication.", flush=True)
+    url = confirm_reel(lambda path: client.json_call("GET", path), response, account_id)
     return "https://www.instagram.com" + urlsplit(url).path
+
+
+def live_invocation(source_id, env):
+    event = env.get("GITHUB_EVENT_NAME")
+    regular = event == "workflow_run"
+    repair = (event == "workflow_dispatch" and source_id == RECOVERY_SOURCE
+              and env.get("GITHUB_REF") == "refs/heads/master"
+              and env.get("FOLKLORE_INSTAGRAM_RECOVERY_APPROVED") == "true")
+    return ((regular or repair) and env.get("GITHUB_RUN_ATTEMPT") == "1"
+            and env.get("FOLKLORE_INSTAGRAM_REELS_ENABLED") == "true")
+
+
+def check_existing_reel(post_id, source_id, env):
+    """Read an existing provider post for the specified source; never create a post."""
+    require(isinstance(source_id, str) and re.fullmatch(r"[1-9][0-9]{0,20}", source_id),
+            "An exact source run ID is required")
+    require(isinstance(post_id, str) and re.fullmatch(r"[a-fA-F0-9]{24}", post_id),
+            "An exact provider post ID is required")
+    account_id = env.get("ZERNIO_INSTAGRAM_ACCOUNT_ID", "")
+    require(re.fullmatch(r"[0-9a-f]{24}", account_id), "Invalid target Instagram account ID")
+    client = Zernio(env.get("ZERNIO_API_KEY", ""))
+    def get_existing(path):
+        data = client.json_call("GET", path)
+        post = data.get("post") or {}
+        metadata = post.get("metadata") or {}
+        require(post.get("_id") == post_id and isinstance(metadata, dict)
+                and metadata.get("sourceRepository") == REPOSITORY
+                and str(metadata.get("sourceRunId", "")) == source_id,
+                "Stored post or source could not be verified; do not repost.")
+        return data
+    path = "/posts/" + post_id
+    return confirm_reel(get_existing, get_existing(path), account_id)
 
 
 def main(argv=None) -> int:
     arg = argparse.ArgumentParser(description=__doc__)
-    arg.add_argument("--source-run-id", required=True)
-    arg.add_argument("--run-json", type=Path, required=True)
+    arg.add_argument("--source-run-id")
+    arg.add_argument("--run-json", type=Path)
     arg.add_argument("--artifact", type=Path)
     arg.add_argument("--live", action="store_true")
+    arg.add_argument("--check-post-id", help="Read an existing Zernio receipt; never upload or publish")
     args = arg.parse_args(argv)
     try:
+        if args.check_post_id is not None:
+            require(not (args.live or args.artifact or args.run_json),
+                    "Receipt checks cannot be combined with publishing or artifact arguments")
+            url = check_existing_reel(args.check_post_id, args.source_run_id, os.environ)
+            print(f"Confirmed existing Reel: {url}")
+            return 0
+        require(args.source_run_id and args.run_json, "Source run ID and metadata are required")
         if args.live:
-            require(os.getenv("GITHUB_EVENT_NAME") == "workflow_run" and os.getenv("GITHUB_RUN_ATTEMPT") == "1"
-                    and os.getenv("FOLKLORE_INSTAGRAM_REELS_ENABLED") == "true",
+            require(live_invocation(args.source_run_id, os.environ),
                     "Live Instagram publishing is not enabled for this invocation")
             require(args.artifact, "Live publishing needs an artifact")
         validate_run(json.loads(args.run_json.read_text(encoding="utf-8")), args.source_run_id, live=args.live)

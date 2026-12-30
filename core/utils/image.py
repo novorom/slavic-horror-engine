@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 
 def cover_resize(image: Image.Image, target_size: tuple[int, int]) -> Image.Image:
@@ -56,3 +56,23 @@ def is_usable_illustration(image: Image.Image) -> bool:
         and sum(histogram[48:]) >= 0.06 * count
         and sum(histogram[:235]) >= 0.02 * count
     )
+
+
+# Anchor the curve at the darkest and brightest levels. The middle shadows
+# get dimension without hiding faces or objects already near black.
+_FOLKLORE_TONE_POINTS = ((0, 0), (16, 16), (40, 37), (96, 91),
+                         (160, 157), (216, 216), (255, 255))
+_FOLKLORE_TONE = [
+    round(y0 + (y1 - y0) * (level - x0) / (x1 - x0))
+    for (x0, y0), (x1, y1) in zip(_FOLKLORE_TONE_POINTS, _FOLKLORE_TONE_POINTS[1:])
+    for level in range(x0, x1)
+] + [255]
+
+
+def grade_folklore_illustration(image: Image.Image) -> Image.Image:
+    """Finish an RGB illustration once, before captions, motion, and encoding."""
+    toned = image.convert("RGB").point(_FOLKLORE_TONE * 3)
+    color = ImageEnhance.Color(toned).enhance(1.08)
+    return color.filter(ImageFilter.UnsharpMask(
+        radius=max(0.6, min(image.size) / 1080), percent=8, threshold=4,
+    ))

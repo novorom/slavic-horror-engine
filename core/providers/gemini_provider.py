@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from core.config import ProjectConfig
 from core.models.story import SocialMetadata, Story, StoryScene
-from core.prompts.story import STORY_SYSTEM_PROMPT, STORY_USER_PROMPT
+from core.prompts.story import selected_story_prompts
 from core.providers.base import StoryProvider
 
 
@@ -37,7 +37,8 @@ class GeminiStoryProvider(StoryProvider):
             self.logger.warning("GEMINI_API_KEY is missing. Using local fallback story.")
             return self._fallback_story(monster)
 
-        prompt = STORY_USER_PROMPT.format(
+        system, template = selected_story_prompts()
+        prompt = template.format(
             monster=monster,
             scene_count=self.config.story.scene_count,
         )
@@ -56,11 +57,16 @@ class GeminiStoryProvider(StoryProvider):
                         model=self.config.gemini.model,
                         contents=prompt,
                         config=self.types.GenerateContentConfig(
-                            system_instruction=STORY_SYSTEM_PROMPT,
+                            system_instruction=system,
                             temperature=self.config.gemini.temperature,
                             response_mime_type="application/json",
                         ),
                     )
+                    usage = getattr(response, "usage_metadata", None)
+                    self.logger.info("Gemini requested=%s served=%s input_tokens=%s output_tokens=%s thought_tokens=%s",
+                        self.config.gemini.model, getattr(response, "model_version", None),
+                        getattr(usage, "prompt_token_count", None), getattr(usage, "candidates_token_count", None),
+                        getattr(usage, "thoughts_token_count", None))
                     payload = self._json_from_text(response.text or "")
                     return self._coerce_story(payload, monster)
                 except Exception as exc:
@@ -94,6 +100,9 @@ class GeminiStoryProvider(StoryProvider):
             return json.loads(text[start : end + 1])
 
     def _coerce_story(self, payload: dict[str, Any], monster: str) -> Story:
+        for field in ("opening_image_prompt", "ending_image_prompt"):
+            value = payload.get(field)
+            payload[field] = " ".join(value.split())[:600] if isinstance(value, str) else ""
         payload.setdefault("monster", monster)
         payload.setdefault("title", f"La leyenda de {monster}")
         payload["ending_question"] = self._normalize_ending_question(
