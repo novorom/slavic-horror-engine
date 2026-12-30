@@ -12,80 +12,22 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: folklore-youtube
   cancel-in-progress: false
 
+# Persistent containment. A separate approved private route must actually deliver.
+# This old workflow cannot transfer media; HELD is not a publication.
 jobs:
-  generate-and-upload:
+  held:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    
+    permissions: {}
+    timeout-minutes: 1
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      
-      - name: Install dependencies
+      - name: HELD - AWAIT_PRIVATE_DECISION
+        shell: bash
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-      
-      - name: Test video generation
-        run: python -m pytest -q
-      
-      - name: Generate video
-        id: generate_video
-        env:
-          # Private A/B can be reviewed without changing the existing publishing modes.
-          # Use this repository's owner-configured read token only; no cross-repository secret access.
-          # Free plan + paired UTC lanes must be confirmed before opt-in; no live billing detection.
-          FOLKLORE_CF_HERO: ${{ vars.FOLKLORE_CF_HERO || '0' }}
-          FOLKLORE_CF_ACCOUNT_ID: ${{ vars.FOLKLORE_CF_ACCOUNT_ID }}
-          FOLKLORE_CF_CONFIRMED_FREE_ACCOUNT: ${{ vars.FOLKLORE_CF_CONFIRMED_FREE_ACCOUNT }}
-          FOLKLORE_CF_FREE_CHECKED_UTC: ${{ vars.FOLKLORE_CF_FREE_CHECKED_UTC }}
-          CF_PAIRED_BUDGET_PROTOCOL: ${{ vars.CF_PAIRED_BUDGET_PROTOCOL }}
-          CF_BUDGET_ANCHOR_UTC: ${{ vars.CF_BUDGET_ANCHOR_UTC }}
-          FOLKLORE_CF_RUN_ON_ANCHOR: ${{ vars.FOLKLORE_CF_RUN_ON_ANCHOR }}
-          FOLKLORE_CF_TOKEN: ${{ github.event_name == 'schedule' && github.run_attempt == '1' && vars.FOLKLORE_CF_HERO == '1' && vars.CF_PAIRED_BUDGET_PROTOCOL == 'utc-lanes-v1' && vars.FOLKLORE_CF_ACCOUNT_ID != '' && vars.FOLKLORE_CF_CONFIRMED_FREE_ACCOUNT == vars.FOLKLORE_CF_ACCOUNT_ID && secrets.FOLKLORE_CF_TOKEN || '' }}
-          FOLKLORE_DIRECTOR_V2: "0"
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: |
-          python main.py
-      
-      - name: Upload to YouTube
-        env:
-          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
-          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-        run: |
-          # Read metadata from generated files
-          TITLE=$(cat output/youtube.txt | head -1)
-          DESCRIPTION=$(cat output/youtube.txt | tail -n +2)
-          
-          # Upload video
-          python youtube_uploader.py \
-            output/video.mp4 \
-            "$TITLE" \
-            "$DESCRIPTION"
-
-      - name: Archive video and captions for social autoposter
-        if: ${{ !cancelled() && steps.generate_video.outcome == 'success' }}
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: slavic-horror-reel
-          path: |
-            output/video.mp4
-            output/instagram.txt
-            output/tiktok.txt
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
+          printf "%s\n" "HELD/AWAIT_PRIVATE_DECISION" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 78
