@@ -1,6 +1,9 @@
-name: Folklore Reel (artifact only)
+name: Daily Horror Reel Upload
 
 on:
+  # After Muse approval only, uncomment both lines and set AUTO_PUBLISH_ENABLED=true.
+  # schedule:
+  #   - cron: '0 18 * * *'
   workflow_dispatch:
 
 permissions:
@@ -13,6 +16,13 @@ concurrency:
 
 jobs:
   generate:
+    # Telegram checks this job and the upload step by their exact display names.
+    name: generate-and-upload
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'schedule' && vars.AUTO_PUBLISH_ENABLED == 'true' &&
+       github.repository == 'novorom/slavic-horror-engine' && github.ref == 'refs/heads/master' &&
+       github.run_attempt == 1)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -73,5 +83,22 @@ jobs:
             output/video.mp4
             output/thumbnail.jpg
             output/instagram.txt
+            output/tiktok.txt
+            output/youtube.txt
             output/subtitles.srt
             output/metadata.json
+
+      - name: Upload to YouTube
+        if: github.event_name == 'schedule' && vars.AUTO_PUBLISH_ENABLED == 'true'
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: |
+          title=$(head -n 1 output/youtube.txt)
+          description=$(tail -n +2 output/youtube.txt)
+          test -n "$title"
+          test -n "$description"
+          # Keep provider errors private. Telegram requires the public receipt line.
+          receipt=$(python youtube_uploader.py output/video.mp4 "$title" "$description" 2>/dev/null)
+          printf '%s\n' "$receipt" | grep -Ex 'Video uploaded: https://www\.youtube\.com/watch\?v=[A-Za-z0-9_-]{11}'

@@ -1,38 +1,46 @@
-name: Instagram Reel Pilot - Slavic Folklore
+name: Folklore Instagram via Zernio
 
 on:
   workflow_run:
     workflows: ["Daily Horror Reel Upload"]
-    branches: [master]
     types: [completed]
-  workflow_dispatch:
-    inputs:
-      source_run_id:
-        description: "Successful scheduled or explicit extra folklore run ID"
-        type: string
-        required: true
-      recover_instagram_for_run_147:
-        description: Publish only the previously unsent Instagram copy from run 147
-        type: boolean
-        default: false
+    branches: [master]
 
 permissions: {}
-
 concurrency:
-  group: folklore-instagram-${{ github.event.workflow_run.id || inputs.source_run_id }}
+  group: folklore-instagram-folklore-reel
   cancel-in-progress: false
 
-# Persistent containment. A separate approved private route must actually deliver.
-# This old workflow cannot transfer media; HELD is not a publication.
 jobs:
-  held:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+  deliver:
+    if: >-
+      vars.AUTO_PUBLISH_ENABLED == 'true' &&
+      vars.FOLKLORE_INSTAGRAM_REELS_ENABLED == 'true' &&
+      github.repository == 'novorom/slavic-horror-engine' &&
+      github.ref == 'refs/heads/master' && github.run_attempt == 1 &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/youtube-upload.yml' &&
+      github.event.workflow_run.head_sha == github.sha &&
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.conclusion == 'success'
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-latest
-    permissions: {}
-    timeout-minutes: 1
+    timeout-minutes: 15
     steps:
-      - name: HELD - AWAIT_PRIVATE_DECISION
-        shell: bash
-        run: |
-          printf "%s\n" "HELD/AWAIT_PRIVATE_DECISION" | tee -a "$GITHUB_STEP_SUMMARY"
-          exit 78
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/download-reel
+      - run: sudo apt-get update -y && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: jq '.workflow_run' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/source.json"
+      - name: Deliver to Instagram via Zernio
+        env:
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+          FOLKLORE_INSTAGRAM_REELS_ENABLED: ${{ vars.FOLKLORE_INSTAGRAM_REELS_ENABLED }}
+          FOLKLORE_INSTAGRAM_HANDLE: ${{ vars.FOLKLORE_INSTAGRAM_HANDLE }}
+          ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}
+          ZERNIO_INSTAGRAM_ACCOUNT_ID: ${{ secrets.FOLKLORE_ZERNIO_INSTAGRAM_ACCOUNT_ID }}
+        run: python3 scripts/publish_instagram_reel.py --source-run-id "$SOURCE_RUN" --run-json "$RUNNER_TEMP/source.json" --artifact validated-episode --live

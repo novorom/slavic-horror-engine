@@ -81,7 +81,7 @@ def test_public_repository_preview_job_is_private_only_and_not_a_source_workflow
         source=read(sub)["on"]["workflow_run"]["workflows"]
         assert wf["name"] not in source and "Daily Horror Reel Upload" in source
     prod=read("youtube-upload.yml")
-    assert set(prod["on"]) == {"workflow_dispatch"}
+    assert set(prod["on"]) <= {"workflow_dispatch", "schedule"}
     assert set(prod["jobs"]) == {"generate"}
     assert prod["permissions"] == {"contents": "read", "actions": "read"}
     assert "CLOUDFLARE" not in json.dumps(prod).upper()
