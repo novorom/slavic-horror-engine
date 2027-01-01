@@ -1,0 +1,20 @@
+name: Download validated reel
+description: Require one matching artifact from the triggering run and verify its video digest
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v4
+      with:
+        github-token: ${{ github.token }}
+        run-id: ${{ github.event.workflow_run.id }}
+        pattern: folklore-reel-*
+        path: ${{ runner.temp }}/reels
+    - shell: bash
+      run: |
+        shopt -s nullglob
+        reels=("$RUNNER_TEMP"/reels/folklore-reel-*)
+        test "${#reels[@]}" -eq 1
+        digest=$(sha256sum "${reels[0]}/video.mp4" | cut -d ' ' -f1)
+        test "${reels[0]##*-}" = "$digest"
+        test "$(jq -er .sha256 "${reels[0]}/metadata.json")" = "$digest"
+        mv -T "${reels[0]}" validated-episode

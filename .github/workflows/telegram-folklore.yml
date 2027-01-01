@@ -1,13 +1,48 @@
-name: Folklore Telegram (held)
+name: Folklore Telegram
+
 on:
-  workflow_dispatch:
+  workflow_run:
+    workflows: ["Daily Horror Reel Upload"]
+    types: [completed]
+    branches: [master]
+
 permissions: {}
+concurrency:
+  group: folklore-telegram-folklore
+  cancel-in-progress: false
+
 jobs:
-  held:
+  deliver:
+    if: >-
+      vars.AUTO_PUBLISH_ENABLED == 'true' &&
+      vars.FOLKLORE_TELEGRAM_ENABLED == 'true' &&
+      vars.FOLKLORE_TELEGRAM_LEGACY_ISOLATED == 'true' &&
+      vars.FOLKLORE_TELEGRAM_ACTIVATE_AFTER != '' &&
+      github.repository == 'novorom/slavic-horror-engine' &&
+      github.ref == 'refs/heads/master' && github.run_attempt == 1 &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/youtube-upload.yml' &&
+      github.event.workflow_run.head_sha == github.sha &&
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.conclusion == 'success'
+    permissions:
+      actions: read
+      contents: write  # Atomic Telegram delivery claims
     runs-on: ubuntu-latest
-    timeout-minutes: 1
+    timeout-minutes: 15
     steps:
-      - shell: bash
-        run: |
-          printf "%s\n" "HELD/AWAIT_PRIVATE_DECISION" | tee -a "$GITHUB_STEP_SUMMARY"
-          exit 78
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/download-reel
+      - run: sudo apt-get update -y && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Deliver to Telegram
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+          FOLKLORE_TELEGRAM_ENABLED: ${{ vars.FOLKLORE_TELEGRAM_ENABLED }}
+          FOLKLORE_TELEGRAM_LEGACY_ISOLATED: ${{ vars.FOLKLORE_TELEGRAM_LEGACY_ISOLATED }}
+          FOLKLORE_TELEGRAM_ACTIVATE_AFTER: ${{ vars.FOLKLORE_TELEGRAM_ACTIVATE_AFTER }}
+          FOLKLORE_TELEGRAM_BOT_TOKEN: ${{ secrets.FOLKLORE_TELEGRAM_BOT_TOKEN }}
+        run: python3 scripts/telegram_folklore.py publish "$SOURCE_RUN" validated-episode

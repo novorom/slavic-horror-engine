@@ -1,40 +1,40 @@
 name: Folklore TikTok via Buffer
+
 on:
   workflow_run:
     workflows: ["Daily Horror Reel Upload"]
     types: [completed]
     branches: [master]
-  workflow_dispatch:
-    inputs:
-      source_run_id:
-        description: "Successful Daily Horror Reel Upload run ID (validation only)"
-        type: string
-        required: true
+
 permissions: {}
 concurrency:
-  group: folklore-tiktok-buffer
+  group: folklore-buffer-tiktok
   cancel-in-progress: false
 
-# Persistent containment. A separate approved private route must actually deliver.
-# This old workflow cannot transfer media; HELD is not a publication.
 jobs:
-  held:
+  deliver:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.run_attempt == 1 &&
-       github.event.workflow_run.head_repository.full_name == github.repository &&
-       (github.event.workflow_run.event == 'schedule' ||
-        (github.event.workflow_run.event == 'workflow_dispatch' &&
-         (github.event.workflow_run.display_title == 'Folklore manual test - TikTok approved' ||
-          github.event.workflow_run.display_title == 'Folklore extra episode (YouTube, TikTok, Instagram)'))))
+      vars.AUTO_PUBLISH_ENABLED == 'true' &&
+      vars.BUFFER_TIKTOK_ENABLED == 'true' &&
+      github.repository == 'novorom/slavic-horror-engine' &&
+      github.ref == 'refs/heads/master' && github.run_attempt == 1 &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/youtube-upload.yml' &&
+      github.event.workflow_run.head_sha == github.sha &&
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.conclusion == 'success'
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-latest
-    permissions: {}
-    timeout-minutes: 1
+    timeout-minutes: 15
     steps:
-      - name: HELD - AWAIT_PRIVATE_DECISION
-        shell: bash
-        run: |
-          printf "%s\n" "HELD/AWAIT_PRIVATE_DECISION" | tee -a "$GITHUB_STEP_SUMMARY"
-          exit 78
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/download-reel
+      - name: Deliver to TikTok via Buffer
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+        run: python3 scripts/buffer_tiktok.py --video validated-episode/video.mp4 --caption validated-episode/tiktok.txt --publish
