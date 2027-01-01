@@ -1,0 +1,189 @@
+{
+  "type": "object",
+  "required": [
+    "version",
+    "scenario",
+    "finished_at",
+    "video_sha256",
+    "srt_sha256",
+    "credits",
+    "clips"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "scenario": {
+      "type": "object",
+      "required": [
+        "project",
+        "scenario_id",
+        "aspect",
+        "style",
+        "character",
+        "topic",
+        "title",
+        "caption",
+        "description",
+        "hashtags",
+        "scenes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "project": {
+          "enum": [
+            "classic",
+            "folklore"
+          ]
+        },
+        "scenario_id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "aspect": {
+          "const": "9:16"
+        },
+        "style": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "\\S"
+        },
+        "character": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "\\S"
+        },
+        "topic": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "\\S"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 90,
+          "pattern": "\\S"
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 700,
+          "pattern": "\\S"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 3000,
+          "pattern": "\\S"
+        },
+        "hashtags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^#\\w+$"
+          },
+          "minItems": 1,
+          "maxItems": 5
+        },
+        "scenes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "seconds",
+              "prompt",
+              "voiceover",
+              "subtitle"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "seconds": {
+                "type": "integer",
+                "minimum": 3,
+                "maximum": 10
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 1600,
+                "pattern": "\\S"
+              },
+              "voiceover": {
+                "type": "string",
+                "maxLength": 180,
+                "pattern": "\\S"
+              },
+              "subtitle": {
+                "type": "string",
+                "maxLength": 95,
+                "pattern": "\\S"
+              }
+            }
+          },
+          "minItems": 3,
+          "maxItems": 10
+        }
+      }
+    },
+    "finished_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "video_sha256": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "srt_sha256": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "credits": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 500
+    },
+    "clips": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "scene",
+          "slot",
+          "spent",
+          "generated_at",
+          "source_sha256"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "scene": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "slot": {
+            "type": "string",
+            "maxLength": 2,
+            "pattern": "^s[1-7]$"
+          },
+          "spent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source_sha256": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      },
+      "minItems": 3,
+      "maxItems": 10
+    }
+  }
+}

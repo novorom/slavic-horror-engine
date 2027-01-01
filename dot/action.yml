@@ -1,0 +1,46 @@
+name: Verify Dot reel
+description: Fetch a pinned draft and materialize a verified local reel
+inputs:
+  draft_id:
+    required: true
+    description: Numeric release ID
+  manifest_sha:
+    required: true
+    description: Manifest SHA-256
+runs:
+  using: composite
+  steps:
+    - name: Require an approved identity for producer handoff
+      shell: bash
+      env:
+        PIN: ${{ inputs.manifest_sha }}
+        APPROVAL: ${{ vars.DOT_MUSE_APPROVAL }}
+      run: |
+        if [[ "$GITHUB_WORKFLOW_REF" == "novorom/slavic-horror-engine/.github/workflows/dot-flow.yml@refs/heads/master" ]]; then
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+        else
+          test "$GITHUB_WORKFLOW_REF" = "novorom/slavic-horror-engine/.github/workflows/youtube-upload.yml@refs/heads/master"
+          test "$GITHUB_EVENT_NAME" = schedule
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$APPROVAL" = "$(TZ=Europe/Madrid date +%F):$PIN"
+        fi
+    - shell: bash
+      run: python -m pip install -r dot/requirements.txt
+    - name: Fetch draft and existing reel history
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        DRAFT_ID: ${{ inputs.draft_id }}
+        MANIFEST_SHA: ${{ inputs.manifest_sha }}
+      run: |
+        python dot/intake.py
+        gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+          --jq '.artifacts[].name' > "$RUNNER_TEMP/history"
+    - name: Check media and assemble reel
+      shell: bash
+      env:
+        MANIFEST_SHA: ${{ inputs.manifest_sha }}
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -y ffmpeg
+        python dot/qc.py incoming "$MANIFEST_SHA" output "$RUNNER_TEMP/history"
