@@ -1,0 +1,34 @@
+name: Dot Flow QC
+on:
+  workflow_dispatch:
+    inputs:
+      draft_id:
+        description: Numeric draft release ID
+        type: string
+        required: true
+      manifest_sha:
+        description: SHA-256 from Dot
+        type: string
+        required: true
+
+permissions:
+  contents: write  # Draft release visibility requires push access
+  actions: read
+
+jobs:
+  inspect:
+    if: github.repository == 'novorom/slavic-horror-engine' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ./dot
+        with:
+          draft_id: ${{ inputs.draft_id }}
+          manifest_sha: ${{ inputs.manifest_sha }}
+      - run: echo "QC passed. HELD/AWAIT_PRIVATE_DECISION" >> "$GITHUB_STEP_SUMMARY"

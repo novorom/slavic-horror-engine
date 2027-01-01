@@ -1,0 +1,18 @@
+{
+  "project": "folklore",
+  "scenario_id": "river-01",
+  "aspect": "9:16",
+  "style": "Moving charcoal lines, moonlit mist, silver reflections, slow camera, no lettering.",
+  "character": "Adult ferryman in a heavy grey cloak, black beard and copper lantern. Keep the same silhouette.",
+  "topic": "El espíritu del río",
+  "title": "El último cruce",
+  "caption": "En el pueblo nadie se atreve a cruzar el río cuando la luna se esconde bajo el agua.",
+  "description": "Un cuento de la noche sobre el precio de escuchar al río.",
+  "hashtags": ["#Leyendas", "#Misterio"],
+  "scenes": [
+    {"seconds": 7, "prompt": "Follow the ferryman down a muddy bank as the reeds sway and mist rises.", "voiceover": "El barquero bajó solo hasta la orilla.", "subtitle": "El barquero bajó solo hasta la orilla."},
+    {"seconds": 7, "prompt": "Push in between the moving reeds as a ripple runs against the current.", "voiceover": "Una voz lo llamó desde el fondo del río.", "subtitle": "Una voz lo llamó desde el fondo del río."},
+    {"seconds": 7, "prompt": "Tilt down past the lantern as he leans over the boat and touches the water.", "voiceover": "Se inclinó para ver quién pedía ayuda.", "subtitle": "Se inclinó para ver quién pedía ayuda."},
+    {"seconds": 7, "prompt": "Track the empty boat drifting away as the lantern slowly sinks.", "voiceover": "Al amanecer la barca volvió vacía.", "subtitle": "Al amanecer la barca volvió vacía."}
+  ]
+}
